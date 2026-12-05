@@ -197,11 +197,19 @@ export function mascotComment(info, tx, ctx) {
   return m.level === 'idle' ? `วันนี้ใช้ไป ${money(info.todayExpense)} แล้ว ตั้งงบไว้ด้วยนะ หัวจะได้ไม่หมุน 🙂` : `${m.title} ${m.face} ${m.line}`;
 }
 
+/** ทอง/ลงทุน: "ต้นทุน ฿x · มูลค่า ฿y (+฿z)" */
+export function investLine(a) {
+  const w = a.weight ? ` · ${a.weight} กรัม` : '';
+  if (a.value == null && a.worth === a.balance) return `ต้นทุน ${money(a.balance)}${w}`;
+  return `ต้นทุน ${money(a.balance)} · มูลค่า ${money(a.worth)} (${a.gain >= 0 ? '+' : ''}${money(a.gain)})${w}`;
+}
+
 /** บรรทัดยอดของบัญชี: "คงเหลือ ฿x" หรือบัตร "ใช้ไป ฿x / วงเงิน ฿y" */
 export function balanceText(a) {
   if (!a) return '';
   if (a.type === 'loan') return `ค้างจ่าย ${money(a.used)}${a.monthlyPayment ? ` · ผ่อน ${money(a.monthlyPayment)}/เดือน` : ''}${a.installments ? ` · งวด ${a.paidInstallments}/${a.installments}` : a.monthsLeft ? ` · อีก ${a.monthsLeft} งวด` : ''}`;
   if (a.type === 'receivable') return `ค้างรับ ${money(a.balance)}`;
+  if (a.type === 'invest') return investLine(a);
   if (a.type === 'card') {
     if (!a.known) return `รอบนี้รูดไป ${money(a.spent || 0)}`;
     const inst = a.instOwed ? ` · ผ่อน ${money(a.instOwed)}` : '';
@@ -803,7 +811,7 @@ export function helpMessage(ctx) {
         card('👥 กลุ่ม & รอบบัญชี', ['• เชิญบอทเข้ากลุ่ม LINE', '  = สมุดบัญชีร่วมของครอบครัว', '• ระบบจำว่าใครจด', '• รอบบัญชี 25 (เริ่มวันเงินเดือนออก)', '• รายงานสรุปส่งให้ทุกต้นรอบ'], 'รอบบัญชี'),
         card('📊 สรุป', ['• สรุป / สรุปวันนี้', '• สรุปสัปดาห์ / สรุปเดือนนี้', '• สรุปเดือนที่แล้ว', '• รายการ (ดู/ลบรายการล่าสุด)', '• ลบ (ลบรายการล่าสุด)', '• ส่งออก (ไฟล์ Excel/CSV)'], 'สรุปเดือนนี้'),
         card('🎯 งบ & เป้าหมาย', ['• งบ 15000 (งบทั้งเดือน)', '• งบ อาหาร 5000 (รายหมวด)', '• เป้า เที่ยวญี่ปุ่น 50000', '• ออม เที่ยวญี่ปุ่น 1000', '• เป้า (ดูความคืบหน้า)'], 'งบ'),
-        card('👛 บัญชี & บัตร', ['• บัญชี (ดูยอดทุกบัญชี/บัตร)', '• ข้าว 50 กสิกร (จ่ายจากบัญชีไหน)', '• ยอด กสิกร 12000 (ตั้งยอดเงิน)', '• โอน 500 กสิกร ไป ทรู', '• จ่ายบัตร ktc 3000', '• เพิ่มบัตร KTC วงเงิน 20000'], 'บัญชี'),
+        card('👛 บัญชี & บัตร', ['• บัญชี (ดูยอดทุกบัญชี/บัตร)', '• ข้าว 50 กสิกร (จ่ายจากบัญชีไหน)', '• ยอด กสิกร 12000 (ตั้งยอดเงิน)', '• โอน 500 กสิกร ไป ทรู', '• จ่ายบัตร ktc 3000', '• ซื้อทอง 7000 (ไม่นับเป็นรายจ่าย)'], 'บัญชี'),
         card('⏰ อัตโนมัติ', ['• เตือน 21:00 (เตือนจดทุกวัน)', '• ปิดเตือน', '• ประจำ ค่าเน็ต 599 ทุกวันที่ 5', '• หาร 900 3 (หารบิล)', '• หมวด (ดูหมวดทั้งหมด)'], 'เตือน 21:00'),
       ],
     },
@@ -938,11 +946,11 @@ function acctIcon(a, ctx, px = 28) {
   return box('vertical', [{ type: 'filler' }], { flex: 0, width: '10px', height: '10px', cornerRadius: '5px', backgroundColor: a.color });
 }
 
-const SECTION_LABEL = { money: 'บัญชี · เงินสด · e-Wallet', receivable: 'ค้างรับ (คนอื่นติดเรา)', card: 'บัตรเครดิต', loan: 'หนี้สิน' };
+const SECTION_LABEL = { money: 'บัญชี · เงินสด · e-Wallet', invest: 'ทอง · ลงทุน (ไม่ใช่รายจ่าย)', receivable: 'ค้างรับ (คนอื่นติดเรา)', card: 'บัตรเครดิต', loan: 'หนี้สิน' };
 
 function accountRow(a, ctx) {
   const liab = a.type === 'card' || a.type === 'loan';
-  const right = liab ? (a.known || a.spent ? money(a.known ? (a.type === 'card' ? a.totalUsed : a.used) : a.spent) : '-') : a.known ? money(a.balance) : 'ตั้งยอด';
+  const right = liab ? (a.known || a.spent ? money(a.known ? (a.type === 'card' ? a.totalUsed : a.used) : a.spent) : '-') : a.type === 'invest' ? money(a.worth) : a.known ? money(a.balance) : 'ตั้งยอด';
   let sub;
   if (a.type === 'card') {
     sub = a.known && a.limit
@@ -953,6 +961,7 @@ function accountRow(a, ctx) {
   } else if (a.type === 'loan') {
     sub = [a.monthlyPayment ? `ผ่อน ${money(a.monthlyPayment)}/เดือน` : 'ยอดค้าง', a.installments ? `งวด ${a.paidInstallments}/${a.installments}` : a.monthsLeft ? `อีก ${a.monthsLeft} งวด` : '', a.viaCard ? 'ผ่านบัตร' : ''].filter(Boolean).join(' · ');
   } else if (a.type === 'receivable') sub = 'ยังไม่ได้คืน';
+  else if (a.type === 'invest') sub = a.gain ? `ต้นทุน ${money(a.balance)} · ${a.gain >= 0 ? 'กำไร' : 'ขาดทุน'} ${money(Math.abs(a.gain))}` : 'ต้นทุน (ซื้อเข้า − ขายออก)';
   else sub = a.estimated ? `${a.typeName} · คิดจากรายการที่จด` : `${a.typeName} · รอบนี้ใช้ ${money(a.spent || 0)}`;
   const tap = ctx?.links?.view ? { action: uri(ctx.links.view(`wallets&acct=${a.id}`)) } : {};
   const color = !a.known && !liab ? C.goldText : a.type === 'card' && a.pctUsed >= 0.8 ? C.red : a.type === 'loan' ? C.red : a.balance < 0 ? C.red : C.ink;
@@ -978,6 +987,7 @@ export function accountsMessage(accs, totals, ctx) {
   const active = accs.filter((a) => !a.archived);
   const groups = {
     money: active.filter((a) => ['cash', 'bank', 'ewallet'].includes(a.type)),
+    invest: active.filter((a) => a.type === 'invest'),
     receivable: active.filter((a) => a.type === 'receivable'),
     card: active.filter((a) => a.type === 'card'),
     loan: active.filter((a) => a.type === 'loan'),
@@ -1020,6 +1030,37 @@ export function accountsMessage(accs, totals, ctx) {
       { label: '📱 เพิ่ม e-Wallet', text: 'เพิ่มวอลเล็ท' },
       { label: '🧾 เพิ่มหนี้', text: 'เพิ่มหนี้' },
       { label: '💚 สุขภาพการเงิน', text: 'สุขภาพการเงิน' },
+    ])
+  );
+}
+
+/** ทอง/ลงทุน (พิมพ์ "ทอง" หรือ "ลงทุน") */
+export function investMessage(list, totals, ctx, note) {
+  const inv = list.filter((a) => a.type === 'invest' && !a.archived);
+  const body = inv.length
+    ? [
+        text('มูลค่ารวม', { size: 'xs', color: C.muted }),
+        text(money(totals.invest), { size: 'xxl', weight: 'bold' }),
+        text(`ต้นทุน ${money(totals.investCost)}${totals.investGain ? ` · ${totals.investGain >= 0 ? 'กำไร' : 'ขาดทุน'} ${money(Math.abs(totals.investGain))}` : ''}`, { size: 'xs', color: totals.investGain < 0 ? C.red : totals.investGain > 0 ? C.green : C.muted }),
+        sep({ margin: 'lg' }),
+        ...inv.slice(0, 12).flatMap((a) => accountRow(a, ctx)),
+      ]
+    : [text('ยังไม่มีบัญชีทอง/ลงทุน', { weight: 'bold' })];
+  body.push(
+    text(
+      'ซื้อทองไม่นับเป็นรายจ่าย เงินแค่ย้ายจากบัญชีไปอยู่ในทอง ยังเป็นทรัพย์สินของเรา\nซื้อ: "ซื้อทอง 7000" (ใส่ชื่อบัญชีต่อท้ายได้)\nขาย: "ขายทอง 8000 เข้า กสิกร"\nอัปเดตมูลค่า: "มูลค่าทอง 15000"',
+      { size: 'xxs', color: C.muted, margin: 'lg' }
+    )
+  );
+  const footer = ctx?.links?.view ? [btn('เปิดกระเป๋าเงิน', uri(ctx.links.view('wallets')))] : [];
+  return flex(
+    note ? truncate(note, 380) : `ทอง · ลงทุน: ${money(totals.invest)}`,
+    bubble({ title: 'ทอง · ลงทุน', subtitle: 'เงินออมที่เป็นทรัพย์สิน ไม่ใช่รายจ่าย', body, footer, ctx }),
+    quickReplies([
+      { label: '🪙 ซื้อทอง 1000', text: 'ซื้อทอง 1000' },
+      { label: '💰 ขายทอง', text: 'ขายทอง' },
+      { label: '📈 อัปเดตมูลค่า', text: 'มูลค่าทอง' },
+      { label: '👛 กระเป๋าเงิน', text: 'บัญชี' },
     ])
   );
 }

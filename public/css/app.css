@@ -969,3 +969,9 @@ select.ob-sel { appearance: none; padding-right: 14px; }
 .mt-saveplan .mt-btn-s { align-self: flex-start; }
 .mt-saveplan.is-done { border-color: #a8dcb9; background: #f1faf4; }
 .mt-saveplan.is-late { border-color: #f3b4ae; background: var(--red-tint); }
+
+/* ซื้อทอง/ลงทุนที่จดเป็นรายจ่าย → ชวนเปลี่ยนเป็นการลงทุน */
+.mt-investtip { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; padding: 12px; border-radius: var(--r-sm); background: var(--accent-soft); border: 1.5px solid #f3dd8a; }
+.mt-investtip b { display: block; font-size: 14px; }
+.mt-investtip small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.mt-investtip .mt-btn { grid-column: 1 / -1; }

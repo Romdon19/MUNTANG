@@ -1,7 +1,7 @@
 // สมองของบอท: รับ LINE event แล้วคืน array ของข้อความที่จะตอบ (ไม่ผูกกับ LINE API โดยตรง)
 import { parseEntries, looksLikeEntry, extractDate } from './parser.js';
 import { CATEGORIES, getCategory, guessCategory } from './categories.js';
-import { guessAccount, guessProvider, accountTotals, PROVIDER_MAP } from './accounts.js';
+import { guessAccount, guessProvider, accountTotals, PROVIDER_MAP, ASSET_KINDS } from './accounts.js';
 import { todayStr, rangeFor, shiftCycle, timeStr, thaiDate } from './dates.js';
 import { money } from './format.js';
 import * as ops from './ops.js';
@@ -438,6 +438,83 @@ export function createBot(deps) {
         const w = ops.accountList(user, now()).find((x) => x.id === rec.id);
         return accountsReply(user, ctx, `💚 ${w.name} คืน ${money(amount)} เข้า ${accName(to)} แล้ว${w.balance > 0 ? `\nยังค้างอีก ${money(w.balance)}` : '\nคืนครบแล้ว 🎉'}`);
       }
+    }
+    return handleInvest(user, line, t, ctx, { xDate, spendFrom, find });
+  }
+
+  // ---------------- ทอง / ลงทุน ----------------
+  // ซื้อทอง = โอนเงินเข้าบัญชีทอง (ไม่ใช่รายจ่าย) · ขาย = โอนออก (ขายได้มากกว่าทุน → ส่วนเกินเป็นรายรับ "ลงทุน")
+  // ทองหยอด/ทองม้วน/ฝอยทอง (ขนม) ไม่เข้าเงื่อนไข เพราะต้องตามด้วยตัวเลขทันที
+  const ASSET_RE = '(ทอง(?:คำ)?(?:แท่ง|รูปพรรณ)?|กองทุน|หุ้น|คริปโต|crypto)';
+  const assetOf = (w) => (/ทอง/.test(w) ? 'gold' : /กองทุน/.test(w) ? 'fund' : /หุ้น/.test(w) ? 'stock' : 'crypto');
+  const INVEST_WORDS = ['ทอง', 'ทองของฉัน', 'ทองคำ', 'ลงทุน', 'การลงทุน', 'พอร์ต', 'พอร์ตลงทุน', 'ออมทอง'];
+
+  function investReply(user, ctx, note) {
+    const list = ops.accountList(user, now());
+    const out = [ui.investMessage(list, accountTotals(list), { ...ctx, accounts: list })];
+    return note ? [ui.textMsg(note), ...out] : out;
+  }
+
+  function investAccount(user, kind, create) {
+    const live = user.accounts.filter((a) => !a.archived && a.type === 'invest');
+    const hit = live.find((a) => (a.asset || 'gold') === kind) || (live.length === 1 && !create ? live[0] : null);
+    if (hit || !create) return hit;
+    return ops.addAccount(user, { type: 'invest', asset: kind, name: ASSET_KINDS[kind].name, balance: 0 }, now());
+  }
+
+  function handleInvest(user, line, t, ctx, { xDate, spendFrom, find }) {
+    if (INVEST_WORDS.includes(t)) return investReply(user, ctx);
+    const AMT = '([\\d,]+(?:\\.\\d+)?)\\s*(k(?![a-z+])|พัน)?';
+    const num = (v, k) => Number(String(v).replace(/,/g, '')) * (k ? 1000 : 1);
+    // ซื้อ: "ซื้อทอง 7000", "ออมทอง 1000 กสิกร", "ทอง 7000 จาก SCB"
+    let m = line.match(new RegExp(`^(?:ซื้อ|ออม|เก็บ|ลงทุน)?\\s*${ASSET_RE}\\s*${AMT}\\s*(?:บาท)?(?:\\s*(?:จาก|ด้วย|ผ่าน)?\\s*(.+))?$`, 'i'));
+    if (m && (/^(ซื้อ|ออม|เก็บ|ลงทุน)/.test(line) || /^ทอง/.test(line))) {
+      const amount = num(m[2], m[3]);
+      if (!(amount > 0)) return null;
+      const kind = assetOf(m[1]);
+      const fromName = m[4]?.trim();
+      // ชื่อที่ต่อท้ายต้องเป็นบัญชีจริง ไม่งั้นไม่ใช่คำสั่งนี้ (เช่น "ทอง 50 ร้านขนม")
+      if (fromName && !find(fromName, { types: ['cash', 'bank', 'ewallet', 'card'] })) return null;
+      const from = fromName ? find(fromName, { types: ['cash', 'bank', 'ewallet', 'card'] }).id : spendFrom('', true);
+      const acc = investAccount(user, kind, true);
+      ops.addTransfer(user, { from, to: acc.id, amount, date: xDate }, now());
+      const w = ops.accountList(user, now()).find((x) => x.id === acc.id);
+      return investReply(user, ctx, `${w.emoji} ซื้อ${w.name} ${money(amount)} จาก ${ops.accountName(user, from)} แล้ว\nไม่นับเป็นรายจ่าย เงินย้ายไปอยู่ในทอง ยังเป็นทรัพย์สินของเรา\nต้นทุนรวม ${money(w.balance)}`);
+    }
+    // ขาย: "ขายทอง 8000 เข้า กสิกร" · "ขายทองหมด 15000"
+    m = line.match(new RegExp(`^ขาย\\s*${ASSET_RE}\\s*(หมด|ทั้งหมด)?\\s*(?:${AMT})?\\s*(?:บาท)?(?:\\s*(?:เข้า|ใส่)?\\s*(.+))?$`, 'i'));
+    if (m) {
+      const acc = investAccount(user, assetOf(m[1]), false);
+      if (!acc) return [ui.textMsg(`ยังไม่มีบัญชี${ASSET_KINDS[assetOf(m[1])].name} ซื้อก่อนด้วย "ซื้อ${ASSET_KINDS[assetOf(m[1])].name} 7000"`)];
+      if (!m[3]) return [ui.textMsg(`ขายได้เท่าไร? เช่น "ขาย${acc.name} 8000 เข้า กสิกร"\nขายหมดทั้งก้อนพิมพ์ "ขาย${acc.name}หมด 15000"`)];
+      const amount = num(m[3], m[4]);
+      const to = spendFrom(m[5], true);
+      const cur = ops.accountList(user, now()).find((x) => x.id === acc.id);
+      const all = !!m[2];
+      const cost = Math.max(0, cur.balance);
+      const back = Math.min(amount, cost);
+      if (back > 0) ops.addTransfer(user, { from: acc.id, to, amount: back, date: xDate, note: `ขาย${cur.name}` }, now());
+      const profit = Math.round((amount - back) * 100) / 100;
+      if (profit > 0) ops.addTx(user, { type: 'income', amount: profit, categoryId: 'invest', note: `กำไรขาย${cur.name}`, wallet: to, date: xDate }, 'chat');
+      // ขายหมดแต่ได้น้อยกว่าทุน → ทุนที่เหลือคือส่วนที่ขาดทุน (ปิดยอดเป็น 0)
+      if (all && amount < cost) ops.setBalance(user, acc.id, 0, now());
+      const real = user.accounts.find((a) => a.id === acc.id);
+      if (real.value != null) ops.updateAccount(user, acc.id, { value: all ? '' : Math.max(0, real.value - amount) });
+      const left = ops.accountList(user, now()).find((x) => x.id === acc.id);
+      const res = profit > 0 ? `กำไร ${money(profit)} (บันทึกเป็นรายรับหมวดลงทุน)` : all && amount < cost ? `ขาดทุน ${money(cost - amount)}` : `ต้นทุนเหลือ ${money(left.balance)}`;
+      return investReply(user, ctx, `💰 ขาย${cur.name} ${money(amount)} เข้า ${ops.accountName(user, to)} แล้ว\n${res}`);
+    }
+    // มูลค่าตอนนี้: "มูลค่าทอง 15000" / "ทองตอนนี้ 15000"
+    m = line.match(new RegExp(`^(?:มูลค่า|อัปเดต|อัพเดท)?\\s*${ASSET_RE}\\s*(?:ตอนนี้|มีค่า|มูลค่า)\\s*${AMT}\\s*(?:บาท)?$`, 'i')) || line.match(new RegExp(`^มูลค่า\\s*${ASSET_RE}\\s*${AMT}\\s*(?:บาท)?$`, 'i'));
+    if (m) {
+      const acc = investAccount(user, assetOf(m[1]), false);
+      if (!acc) return [ui.textMsg(`ยังไม่มีบัญชี${ASSET_KINDS[assetOf(m[1])].name} ซื้อก่อนด้วย "ซื้อ${ASSET_KINDS[assetOf(m[1])].name} 7000"`)];
+      ops.updateAccount(user, acc.id, { value: num(m[2], m[3]) });
+      const w = ops.accountList(user, now()).find((x) => x.id === acc.id);
+      return investReply(user, ctx, `📈 อัปเดตมูลค่า${w.name}เป็น ${money(w.worth)} แล้ว\n${w.gain >= 0 ? 'กำไร' : 'ขาดทุน'} ${money(Math.abs(w.gain))} จากต้นทุน ${money(w.balance)}`);
+    }
+    if (/^มูลค่า\s*ทอง$|^ขายทอง$/.test(t)) {
+      return [ui.textMsg(t.startsWith('ขาย') ? 'ขายได้เท่าไร? เช่น "ขายทอง 8000 เข้า กสิกร"' : 'ทองที่มีตอนนี้ขายได้เท่าไร? เช่น "มูลค่าทอง 15000"\n(ดูราคารับซื้อจากร้านทองหรือแอปออมทอง แล้วคูณน้ำหนักที่มี)')];
     }
     return null;
   }

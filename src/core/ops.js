@@ -1,6 +1,6 @@
 // การจัดการข้อมูลผู้ใช้ (ทำงานกับ user document ตรงๆ — ใช้ร่วมกันทั้งเซิร์ฟเวอร์และโหมดเดโมในเบราว์เซอร์)
 import { CATEGORIES, CATEGORY_MAP, FALLBACK, getCategory, hasCategory, categoryCatalog, cleanCustomCat } from './categories.js';
-import { ACCOUNT_TYPES, PROVIDER_MAP, LIABILITY, SPENDABLE, defaultAccounts, activeAccounts, findAccount, resolveWallet, accountBalances, accountTotals, decorate, guessProvider, countsIn } from './accounts.js';
+import { ACCOUNT_TYPES, ASSET_KINDS, PROVIDER_MAP, LIABILITY, SPENDABLE, defaultAccounts, activeAccounts, findAccount, resolveWallet, accountBalances, accountTotals, decorate, guessProvider, countsIn } from './accounts.js';
 import { insights } from './insights.js';
 import { todayStr, monthKey, rangeFor, daysInMonth, addDays, diffDays } from './dates.js';
 
@@ -545,6 +545,16 @@ function cleanAccount(input, prev = {}) {
   if (input.purpose !== undefined) out.purpose = String(input.purpose || '').trim().slice(0, 40) || null;
   // ต้องมีเงินก้อนนี้ภายในวันที่ (เช่น วันจ่ายค่าเทอม) → คิดว่าต้องเก็บเดือนละเท่าไร
   if (input.goalDate !== undefined) out.goalDate = isDate(input.goalDate) ? input.goalDate : null;
+  // ทอง/ลงทุน: ชนิด มูลค่าตอนนี้ (ใส่เอง ไม่ใส่ = เท่าต้นทุน) น้ำหนัก (กรัม ใช้กับทอง)
+  if (type === 'invest') {
+    if (input.asset !== undefined || !out.asset) out.asset = ASSET_KINDS[input.asset] ? input.asset : out.asset || 'gold';
+    if (input.value !== undefined) {
+      const v = input.value === '' || input.value === null ? null : money2(input.value);
+      out.value = v != null && v >= 0 ? v : null;
+      out.valueAt = out.value != null ? todayStr() : null;
+    }
+    if (input.weight !== undefined) out.weight = input.weight === '' || input.weight === null ? null : Math.max(0, Math.round(Number(input.weight) * 1000) / 1000) || null;
+  } else for (const k of ['asset', 'value', 'valueAt', 'weight']) delete out[k];
   if (!out.isSavings) for (const k of ['isSavings', 'goal', 'purpose', 'goalDate']) delete out[k];
   if (type !== 'card') for (const k of ['limit', 'statementDay', 'cycleBudget']) delete out[k];
   if (!LIABILITY.includes(type)) delete out.dueDay;
@@ -630,7 +640,7 @@ export function updateAccount(user, id, input = {}, now = new Date()) {
   const plan = (input.type || a.type) === 'loan' ? installmentPlan({ ...a, ...input }) : null;
   const clean = cleanAccount({ ...input, ...(plan ? { principal: plan.principal } : {}) }, a);
   // ฟิลด์ที่ไม่ใช้แล้ว (เช่น ยกเลิกบัญชีเงินออม เปลี่ยนประเภทบัญชี) ต้องลบออกจริง ไม่ใช่แค่ไม่ทับ
-  for (const k of ['isSavings', 'goal', 'purpose', 'goalDate', 'limit', 'statementDay', 'cycleBudget', 'dueDay', 'principal', 'monthlyPayment', 'rate', 'installments', 'viaCard']) if (k in a && !(k in clean)) delete a[k];
+  for (const k of ['asset', 'value', 'valueAt', 'weight', 'isSavings', 'goal', 'purpose', 'goalDate', 'limit', 'statementDay', 'cycleBudget', 'dueDay', 'principal', 'monthlyPayment', 'rate', 'installments', 'viaCard']) if (k in a && !(k in clean)) delete a[k];
   Object.assign(a, clean, { updatedAt: now.toISOString() });
   checkViaCard(user, a);
   const bal = plan ? plan.balance : input.balance ?? input.used;
@@ -664,6 +674,22 @@ export function deleteAccount(user, id, { purge = false } = {}) {
   return a;
 }
 
+/**
+ * รายการรายจ่ายที่จริงๆ คือการซื้อทอง/ลงทุน → ลบรายจ่ายนั้น แล้วบันทึกเป็นการโอนเข้าบัญชีทอง (วันที่/บัญชีเดิม)
+ * ยังไม่มีบัญชีชนิดนั้น → สร้างให้
+ */
+export function txToInvest(user, txId, kind = 'gold', now = new Date()) {
+  const tx = user.txs.find((t) => t.id === txId);
+  if (!tx || tx.type !== 'expense') throw new Error('ไม่เจอรายการรายจ่ายนี้');
+  const k = ASSET_KINDS[kind] ? kind : 'gold';
+  let acc = activeAccounts(user).find((a) => a.type === 'invest' && (a.asset || 'gold') === k);
+  if (!acc) acc = addAccount(user, { type: 'invest', asset: k, name: ASSET_KINDS[k].name, balance: 0 }, now);
+  const from = findAccount(user, tx.wallet) ? tx.wallet : resolveWallet(user, tx.wallet);
+  const x = addTransfer(user, { from, to: acc.id, amount: tx.amount, date: tx.date, note: tx.note && tx.note !== getCategory(tx.categoryId, user).name ? String(tx.note).slice(0, 80) : undefined }, now);
+  deleteTx(user, txId);
+  return { transfer: x, account: acc };
+}
+
 function transferNote(fromAcc, toAcc) {
   const n = (a) => decorate(a).name;
   if (toAcc.type === 'card') return `จ่ายบัตร ${n(toAcc)}`;
@@ -671,6 +697,8 @@ function transferNote(fromAcc, toAcc) {
   if (fromAcc.type === 'loan') return `ยืมเงิน ${n(fromAcc)}`;
   if (toAcc.type === 'receivable') return `ให้ ${n(toAcc)} ยืม`;
   if (fromAcc.type === 'receivable') return `${n(fromAcc)} คืนเงิน`;
+  if (toAcc.type === 'invest') return `ซื้อ${n(toAcc)}`;
+  if (fromAcc.type === 'invest') return `ขาย${n(fromAcc)}`;
   if (toAcc.type === 'cash') return 'กดเงินสด';
   return `โอนเข้า ${n(toAcc)}`;
 }

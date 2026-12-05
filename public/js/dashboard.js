@@ -967,11 +967,13 @@ export function mountDashboard(root, backend, opts = {}) {
     { key: 'cash', label: 'เงินสด', types: ['cash'] },
     { key: 'bank', label: 'บัญชีธนาคาร', types: ['bank'] },
     { key: 'ewallet', label: 'e-Wallet', types: ['ewallet'] },
+    { key: 'invest', label: 'ทอง · ลงทุน', types: ['invest'] },
     { key: 'receivable', label: 'ค้างรับ', types: ['receivable'] },
     { key: 'loan', label: 'หนี้สิน', types: ['loan'] },
     { key: 'card', label: 'บัตรเครดิต', types: ['card'] },
   ];
   const isLiab = (a) => a.type === 'card' || a.type === 'loan';
+  const ASSET_NAMES = { gold: 'ทอง', fund: 'กองทุน', stock: 'หุ้น', crypto: 'คริปโต', other: 'ลงทุน' };
   /** ไอคอนธนาคาร: PNG จาก /assets/banks (โลโก้จริง) · เดโมใช้รูปที่ฝังไว้ (iconMap) · ไม่มีทั้งคู่ใช้ SVG ที่วาดเอง */
   const acctImg = (key, cls = '') => {
     const src = opts.iconMap?.[key] || (opts.iconBase ? `${opts.iconBase}/${key}.png` : '');
@@ -982,6 +984,7 @@ export function mountDashboard(root, backend, opts = {}) {
   function acctFigure(a) {
     if (a.type === 'card') return a.known ? money(a.totalUsed) : money(a.spent || 0);
     if (isLiab(a)) return a.known ? money(a.used) : money(a.spent || 0);
+    if (a.type === 'invest') return money(a.worth);
     return a.known ? money(a.balance) : 'ตั้งยอด';
   }
   function acctSub(a) {
@@ -991,11 +994,12 @@ export function mountDashboard(root, backend, opts = {}) {
     }
     if (a.type === 'loan') return [a.monthlyPayment ? `ผ่อน ${money(a.monthlyPayment)}/เดือน` : 'ยอดค้างจ่าย', a.rate ? `ดอก ${a.rate}%` : '', a.installments ? `งวด ${a.paidInstallments}/${a.installments}` : a.monthsLeft ? `อีก ${a.monthsLeft} งวด` : '', a.viaCard ? `ผ่านบัตร ${wallet(a.viaCard).name}` : ''].filter(Boolean).join(' · ');
     if (a.type === 'receivable') return 'ยังไม่ได้คืน';
+    if (a.type === 'invest') return [`ต้นทุน ${money(a.balance)}`, a.gain ? `${a.gain > 0 ? 'กำไร' : 'ขาดทุน'} ${money(Math.abs(a.gain))}` : '', a.weight ? `${a.weight} กรัม` : ''].filter(Boolean).join(' · ');
     if (a.estimated) return 'คิดจากรายการที่จด · แตะเพื่อตั้งยอดจริง';
     return `รอบนี้ใช้ ${money(a.spent || 0)}`;
   }
   const cardTone = (p) => (p >= 0.9 ? 'var(--red)' : p >= 0.7 ? 'var(--amber)' : 'var(--ink)');
-  const groupTotal = (list) => list.reduce((x, a) => x + (a.known ? (a.type === 'card' ? a.totalUsed : isLiab(a) ? a.used : a.balance) : 0), 0);
+  const groupTotal = (list) => list.reduce((x, a) => x + (a.type === 'invest' ? a.worth : a.known ? (a.type === 'card' ? a.totalUsed : isLiab(a) ? a.used : a.balance) : 0), 0);
   // หนี้ที่ผ่อนผ่านบัตร แสดงอยู่ใต้บัตรใบนั้น ไม่แยกในกลุ่มหนี้สิน (กันนับซ้ำ)
   const inGroup = (g, a) => g.types.includes(a.type) && !(a.type === 'loan' && a.viaCard);
 
@@ -1043,7 +1047,8 @@ export function mountDashboard(root, backend, opts = {}) {
       <b class="num ${t.net < 0 ? 'is-neg' : ''}">${money(t.net)}</b>
       <div class="mt-worth-row">
         <div><span>เงินในบัญชี</span><b class="num">${money(t.cash)}</b></div>
-        <div><span>ค้างรับ</span><b class="num">${money(t.receivable)}</b></div>
+        ${t.invest ? `<div><span>ทอง · ลงทุน</span><b class="num">${money(t.invest)}</b></div>` : ''}
+        ${t.receivable || !t.invest ? `<div><span>ค้างรับ</span><b class="num">${money(t.receivable)}</b></div>` : ''}
         <div><span>หนี้รวม</span><b class="num is-debt">${money(t.debt)}</b></div>
       </div>
     </section>`;
@@ -1239,7 +1244,7 @@ export function mountDashboard(root, backend, opts = {}) {
     const est = list.filter((a) => a.estimated);
     const skipAcc = list.filter((a) => a.breakdown?.skipN);
     const sections = GROUPS.map((g) => ({ ...g, list: list.filter((a) => inGroup(g, a)) }));
-    const addLabel = { cash: '+ เพิ่ม', bank: '+ เพิ่มบัญชี', ewallet: '+ เพิ่ม e-Wallet', receivable: '+ ให้ยืม', loan: '+ เพิ่มหนี้', card: '+ เพิ่มบัตร' };
+    const addLabel = { cash: '+ เพิ่ม', bank: '+ เพิ่มบัญชี', ewallet: '+ เพิ่ม e-Wallet', receivable: '+ ให้ยืม', loan: '+ เพิ่มหนี้', card: '+ เพิ่มบัตร', invest: '+ เพิ่มบัญชีทอง / ลงทุน' };
     return `
       <div class="mt-row-h"><h2>กระเป๋าเงิน</h2><button class="mt-btn-s" data-act="xfer">⇄ โอน / จ่าย</button></div>
       ${worthCard()}
@@ -1248,11 +1253,11 @@ export function mountDashboard(root, backend, opts = {}) {
       ${skipAcc.map((a) => `<button class="mt-skipnote" data-act="acct" data-id="${a.id}">⚠️ ${esc(a.name)} ยังมี ${a.breakdown.skipN} รายการที่ไม่ได้หัก/บวกในยอด · แตะเพื่อตรวจและนับ ›</button>`).join('')}
       ${est.length ? `<p class="mt-sub mt-note">ยอดของ ${est.map((a) => esc(a.name)).join(', ')} คิดจากรายการที่จด (เริ่มจาก ฿0) ถ้าไม่ตรงกับในแอปธนาคาร แตะบัญชีแล้วใส่ยอดจริงตอนนี้</p>` : ''}
       ${sections
-        .filter((g) => g.list.length || ['bank', 'card', 'loan'].includes(g.key))
+        .filter((g) => g.list.length || ['bank', 'card', 'loan', 'invest'].includes(g.key))
         .map(
           (g) => `<section class="mt-card mt-gsec is-${g.key}">
         <div class="mt-card-h"><h3>${acctImg(g.key, 'is-sm')} ${g.label}</h3><span class="mt-sub num">${g.list.length ? money(groupTotal(g.list)) : ''}</span></div>
-        ${g.list.length ? `<ul class="mt-txs">${g.list.map(acctRow).join('')}</ul>` : `<p class="mt-empty">${g.key === 'loan' ? 'ไม่มีหนี้ 🎉' : 'ยังไม่มี'}</p>`}
+        ${g.list.length ? `<ul class="mt-txs">${g.list.map(acctRow).join('')}</ul>` : `<p class="mt-empty">${g.key === 'loan' ? 'ไม่มีหนี้ 🎉' : g.key === 'invest' ? 'ยังไม่มี · ซื้อทอง/ออมทองไม่นับเป็นรายจ่าย เงินย้ายมาอยู่ที่นี่' : 'ยังไม่มี'}</p>`}
         <button class="mt-link" data-act="newacct" data-type="${g.key}">${addLabel[g.key]}</button>
       </section>`
         )
@@ -1480,6 +1485,10 @@ export function mountDashboard(root, backend, opts = {}) {
           ${sh.tx?.by ? `<p class="mt-sub">จดโดย ${esc(sh.tx.by)}</p>` : ''}
           ${sh.tx?.attachment && backend.fileUrl ? `<a class="mt-attach" href="${esc(backend.fileUrl(sh.tx.attachment))}" target="_blank" rel="noopener"><img src="${esc(backend.fileUrl(sh.tx.attachment))}" alt="รูปหลักฐานของรายการนี้" loading="lazy"><span>📎 หลักฐาน · แตะเพื่อดูเต็ม</span></a>` : ''}
           <button class="mt-btn" type="submit">${sh.tx ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
+          ${sh.tx && sh.tx.type === 'expense' && /ทอง|กองทุน|หุ้น|คริปโต|crypto/i.test(sh.tx.note || '') && !/ทองหยอด|ทองหยิบ|ฝอยทอง|ทองม้วน|ทองเอก/.test(sh.tx.note || '')
+            ? `<div class="mt-investtip">${sticker('gold', 34)}<div><b>ซื้อทอง/ลงทุนไม่ใช่รายจ่าย</b><small>เงินแค่ย้ายไปอยู่ในทอง ยังเป็นทรัพย์สินของเรา เปลี่ยนเป็น "โอนเข้าบัญชี${/กองทุน/.test(sh.tx.note) ? 'กองทุน' : /หุ้น/.test(sh.tx.note) ? 'หุ้น' : /คริปโต|crypto/i.test(sh.tx.note) ? 'คริปโต' : 'ทอง'}" แล้วรายจ่ายจะลดลง</small></div>
+              <button class="mt-btn" type="button" data-act="toinvest" data-id="${sh.tx.id}" data-v="${/กองทุน/.test(sh.tx.note) ? 'fund' : /หุ้น/.test(sh.tx.note) ? 'stock' : /คริปโต|crypto/i.test(sh.tx.note) ? 'crypto' : 'gold'}">เปลี่ยนเป็นการลงทุน</button></div>`
+            : ''}
           ${sh.tx ? (sh.confirmDel ? `<button class="mt-btn is-danger" type="button" data-act="deltx" data-id="${sh.tx.id}">ยืนยันลบรายการนี้</button>` : `<button class="mt-btn is-ghost" type="button" data-act="askdel">ลบรายการ</button>`) : ''}
         </form>`;
     } else if (sh.kind === 'acct' || sh.kind === 'newacct') {
@@ -1497,7 +1506,7 @@ export function mountDashboard(root, backend, opts = {}) {
         ${
           a
             ? `<div class="mt-acct-head">${acctImg(a.icon, 'is-lg')}
-                <div><b class="num ${a.type === 'loan' ? 'is-neg' : ''}">${acctFigure(a)}</b><span class="mt-sub">${esc(a.type === 'loan' || a.type === 'receivable' ? acctSub(a) : a.type === 'card' ? (a.known ? 'ยอดใช้รวม (รูดค้าง + ผ่อน)' : 'รูดรอบนี้ (ยังไม่ตั้งยอด)') : `${a.estimated ? 'ยอดจากรายการที่จด (ยังไม่ได้ตั้งยอดจริง)' : a.known ? 'ยอดคงเหลือ' : 'ยังไม่ได้ตั้งยอด'} · รอบนี้ใช้ ${money(a.spent || 0)}`)}</span></div></div>
+                <div><b class="num ${a.type === 'loan' ? 'is-neg' : ''}">${acctFigure(a)}</b><span class="mt-sub">${esc(a.type === 'invest' ? (a.value != null ? `มูลค่าตอนนี้ · ${acctSub(a)}` : `ต้นทุน (ยังไม่ได้ใส่มูลค่าตอนนี้)${a.weight ? ` · ${a.weight} กรัม` : ''}`) : a.type === 'loan' || a.type === 'receivable' ? acctSub(a) : a.type === 'card' ? (a.known ? 'ยอดใช้รวม (รูดค้าง + ผ่อน)' : 'รูดรอบนี้ (ยังไม่ตั้งยอด)') : `${a.estimated ? 'ยอดจากรายการที่จด (ยังไม่ได้ตั้งยอดจริง)' : a.known ? 'ยอดคงเหลือ' : 'ยังไม่ได้ตั้งยอด'} · รอบนี้ใช้ ${money(a.spent || 0)}`)}</span></div></div>
               ${a.type === 'card' && a.known ? cardDetail(a) : ''}
               ${a.isSavings ? savingsDetail(a.id) : ''}
               ${a.breakdown && a.count ? balanceBreakdown(a) : ''}
@@ -1506,10 +1515,16 @@ export function mountDashboard(root, backend, opts = {}) {
         }
         <form class="mt-form" data-form="acct">
           <span class="mt-label">ประเภท</span>
-          <div class="mt-seg4">${typeBtn('bank', 'ธนาคาร')}${typeBtn('ewallet', 'e-Wallet')}${typeBtn('card', 'บัตรเครดิต')}${typeBtn('cash', 'เงินสด')}${typeBtn('loan', 'หนี้สิน')}${typeBtn('receivable', 'ค้างรับ')}</div>
+          <div class="mt-seg4">${typeBtn('bank', 'ธนาคาร')}${typeBtn('ewallet', 'e-Wallet')}${typeBtn('card', 'บัตรเครดิต')}${typeBtn('cash', 'เงินสด')}${typeBtn('loan', 'หนี้สิน')}${typeBtn('receivable', 'ค้างรับ')}${typeBtn('invest', 'ทอง/ลงทุน')}</div>
           <input type="hidden" name="type" value="${type}">
           ${
-            type === 'cash' || type === 'receivable'
+            type === 'invest'
+              ? `<span class="mt-label">ลงทุนอะไร</span>
+          <div class="mt-chips">${[['gold', '🪙 ทอง'], ['fund', '📊 กองทุน'], ['stock', '📈 หุ้น'], ['crypto', '🪙 คริปโต'], ['other', '💼 อื่นๆ']]
+            .map(([v, l]) => `<button type="button" class="mt-chip ${(sh.asset ?? a?.asset ?? 'gold') === v ? 'is-on' : ''}" data-act="acctasset" data-v="${v}">${l}</button>`)
+            .join('')}</div>
+          <input type="hidden" name="asset" value="${esc(sh.asset ?? a?.asset ?? 'gold')}">`
+              : type === 'cash' || type === 'receivable'
               ? ''
               : `<span class="mt-label">${isCard ? 'ธนาคาร/ผู้ออกบัตร' : type === 'ewallet' ? 'ผู้ให้บริการ' : isLoan ? 'กู้กับธนาคาร (ถ้ามี)' : 'ธนาคาร'}</span>
           <div class="mt-provs" role="radiogroup">${[{ id: '', short: 'อื่นๆ' }, ...provs]
@@ -1518,9 +1533,18 @@ export function mountDashboard(root, backend, opts = {}) {
           <input type="hidden" name="provider" value="${esc(prov)}">`
           }
           <label for="mt-acctname">ชื่อที่ใช้เรียก (พิมพ์ชื่อนี้ในแชทเพื่อเลือกบัญชี)</label>
-          <input id="mt-acctname" name="name" value="${esc(sh.name ?? a?.name ?? '')}" placeholder="${isCard ? 'เช่น KTC, บัตรกสิกร' : type === 'ewallet' ? 'เช่น TrueMoney' : type === 'cash' ? 'เช่น เงินสด' : isLoan ? 'เช่น ผ่อนรถ, กยศ, ยืมแม่' : type === 'receivable' ? 'เช่น ต้น (ยืมไป)' : 'เช่น กสิกร, SCB เงินเก็บ'}" maxlength="30">
-          <label for="mt-bal">${isCard ? 'ยอดรูดที่ยังไม่ได้จ่าย (ไม่รวมยอดผ่อนสินค้า)' : isLoan ? 'ยอดหนี้คงค้างตอนนี้' : type === 'receivable' ? 'ยอดที่เขายังติดเราอยู่' : 'ยอดเงินตอนนี้'}</label>
+          <input id="mt-acctname" name="name" value="${esc(sh.name ?? a?.name ?? '')}" placeholder="${isCard ? 'เช่น KTC, บัตรกสิกร' : type === 'ewallet' ? 'เช่น TrueMoney' : type === 'cash' ? 'เช่น เงินสด' : isLoan ? 'เช่น ผ่อนรถ, กยศ, ยืมแม่' : type === 'receivable' ? 'เช่น ต้น (ยืมไป)' : type === 'invest' ? 'เช่น ทอง, ออมทอง, กองทุน SSF' : 'เช่น กสิกร, SCB เงินเก็บ'}" maxlength="30">
+          <label for="mt-bal">${isCard ? 'ยอดรูดที่ยังไม่ได้จ่าย (ไม่รวมยอดผ่อนสินค้า)' : isLoan ? 'ยอดหนี้คงค้างตอนนี้' : type === 'receivable' ? 'ยอดที่เขายังติดเราอยู่' : type === 'invest' ? (a ? 'ต้นทุนรวม (เงินที่ซื้อไปทั้งหมด − ที่ขายออก)' : 'ต้นทุนที่มีอยู่แล้ว (ซื้อไปก่อนเริ่มจด) ไม่มีใส่ 0') : 'ยอดเงินตอนนี้'}</label>
           <div class="mt-amount is-sm"><span>฿</span><input id="mt-bal" name="balance" type="number" inputmode="decimal" step="0.01" value="${sh.balance ?? figure}" placeholder="0"></div>
+          ${
+            type === 'invest'
+              ? `<div class="mt-row2">
+              <div><label for="mt-ivalue">มูลค่าตอนนี้ ฿ (ไม่ใส่ก็ได้)</label><input id="mt-ivalue" name="value" type="number" inputmode="decimal" step="0.01" min="0" value="${sh.value ?? a?.value ?? ''}" placeholder="ถ้าขายวันนี้ได้เท่าไร"></div>
+              ${(sh.asset ?? a?.asset ?? 'gold') === 'gold' ? `<div><label for="mt-iweight">น้ำหนักทอง (กรัม)</label><input id="mt-iweight" name="weight" type="number" inputmode="decimal" step="0.001" min="0" value="${sh.weight ?? a?.weight ?? ''}" placeholder="1 บาท = 15.244 กรัม"></div>` : '<div></div>'}
+            </div>
+            <span class="mt-sub">ซื้อทอง/ลงทุนไม่นับเป็นรายจ่าย: ซื้อเพิ่ม = โอนเงินเข้าบัญชีนี้ · ขาย = โอนออก · ใส่มูลค่าตอนนี้เพื่อดูกำไร/ขาดทุน</span>`
+              : ''
+          }
           ${
             ['bank', 'ewallet', 'cash'].includes(type)
               ? `<div class="mt-savebox">
@@ -1583,7 +1607,7 @@ export function mountDashboard(root, backend, opts = {}) {
           a
             ? `<div class="mt-card-h"><h3>รายการล่าสุดของบัญชีนี้</h3>${txs.length ? `<button class="mt-link" data-act="acctlist" data-id="${a.id}">ดูทั้งหมด</button>` : ''}</div>
               ${txs.length ? `<ul class="mt-txs">${txs.map(txItem).join('')}</ul>` : '<p class="mt-empty">ยังไม่มีรายการ</p>'}
-              <button class="mt-btn is-ghost" type="button" data-act="xfer" data-id="${a.id}">${{ card: '💳 จ่ายบัตรนี้', loan: '🧾 จ่ายหนี้ / ผ่อนงวด', receivable: '💚 บันทึกการได้เงินคืน' }[a.type] || '⇄ โอนเงินจากบัญชีนี้'}</button>
+              <button class="mt-btn is-ghost" type="button" data-act="xfer" data-id="${a.id}">${{ card: '💳 จ่ายบัตรนี้', loan: '🧾 จ่ายหนี้ / ผ่อนงวด', receivable: '💚 บันทึกการได้เงินคืน', invest: '🪙 ซื้อเพิ่ม (โอนเงินเข้า)' }[a.type] || '⇄ โอนเงินจากบัญชีนี้'}</button>${a.type === 'invest' ? `<button class="mt-btn is-ghost" type="button" data-act="xfer" data-id="${a.id}" data-v="sell">💰 ขาย (โอนเงินออก)</button>` : ''}
               ${
                 sh.confirmDel
                   ? a.count
@@ -1949,20 +1973,32 @@ export function mountDashboard(root, backend, opts = {}) {
         render();
         break;
       case 'newacct':
-        st.sheet = { kind: 'newacct', type: b.dataset.type === 'cash' || !b.dataset.type ? b.dataset.type || 'bank' : b.dataset.type };
+        st.sheet = { kind: 'newacct', type: b.dataset.type === 'cash' || !b.dataset.type ? b.dataset.type || 'bank' : b.dataset.type, ...(b.dataset.type === 'invest' ? { name: 'ทอง' } : {}) };
         render();
         break;
       case 'acctprov': {
         const f = root.querySelector('form[data-form="acct"]');
         if (f) {
           const fd = new FormData(f);
-          for (const k of ['name', 'balance', 'limit', 'cycleBudget', 'statementDay', 'dueDay', 'monthlyPayment', 'rate', 'principal', 'installments', 'billInstallment', 'viaCard', 'goal', 'purpose', 'goalDate']) if (fd.has(k)) sh[k] = fd.get(k);
+          for (const k of ['value', 'weight', 'name', 'balance', 'limit', 'cycleBudget', 'statementDay', 'dueDay', 'monthlyPayment', 'rate', 'principal', 'installments', 'billInstallment', 'viaCard', 'goal', 'purpose', 'goalDate']) if (fd.has(k)) sh[k] = fd.get(k);
           if (f.querySelector('[name=isSavings]')) sh.isSavings = fd.get('isSavings') === 'on';
           // ชื่อยังว่าง → ใช้ชื่อธนาคารที่เลือก
           const p = st.data.providers.find((x) => x.id === b.dataset.v);
           if (p && !String(sh.name || '').trim()) sh.name = p.short;
         }
         sh.provider = b.dataset.v;
+        render();
+        break;
+      }
+      case 'acctasset': {
+        const f = root.querySelector('form[data-form="acct"]');
+        if (f) {
+          const fd = new FormData(f);
+          for (const k of ['name', 'balance', 'value', 'weight']) if (fd.has(k)) sh[k] = fd.get(k);
+        }
+        const prev = ASSET_NAMES[sh.asset ?? acctById(sh.id)?.asset ?? 'gold'];
+        sh.asset = b.dataset.v;
+        if (!sh.name || sh.name === prev) sh.name = ASSET_NAMES[sh.asset];
         render();
         break;
       }
@@ -1977,6 +2013,7 @@ export function mountDashboard(root, backend, opts = {}) {
         if (autoName && sh.name === autoName) sh.name = '';
         sh.type = b.dataset.v;
         sh.provider = '';
+        if (sh.type === 'invest' && !sh.name) sh.name = ASSET_NAMES[sh.asset || 'gold'];
         render();
         break;
       }
@@ -1993,7 +2030,7 @@ export function mountDashboard(root, backend, opts = {}) {
         break;
       case 'xfer': {
         const a = b.dataset.id ? acctById(b.dataset.id) : null;
-        st.sheet = { kind: 'xfer', ...(a ? (isLiab(a) ? { to: a.id, amount: a.type === 'loan' && a.monthlyPayment ? a.monthlyPayment : undefined } : { from: a.id }) : {}) };
+        st.sheet = { kind: 'xfer', ...(a ? (isLiab(a) || (a.type === 'invest' && b.dataset.v !== 'sell') ? { to: a.id, amount: a.type === 'loan' && a.monthlyPayment ? a.monthlyPayment : undefined } : { from: a.id }) : {}) };
         render();
         break;
       }
@@ -2111,6 +2148,9 @@ export function mountDashboard(root, backend, opts = {}) {
         break;
       case 'deltx':
         act(() => backend.deleteTx(b.dataset.id), 'ลบรายการแล้ว');
+        break;
+      case 'toinvest':
+        act(() => backend.txToInvest(b.dataset.id, b.dataset.v), '🪙 เปลี่ยนเป็นการลงทุนแล้ว ไม่นับเป็นรายจ่าย');
         break;
       case 'close':
         st.sheet = null;
@@ -2295,6 +2335,7 @@ export function mountDashboard(root, backend, opts = {}) {
         const body = { type: fd.type, name: fd.name, provider: fd.provider ?? '' };
         if (fd.balance !== '') body.balance = Number(fd.balance);
         if (f.querySelector('[name=isSavings]')) Object.assign(body, { isSavings: fd.isSavings === 'on', goal: Number(fd.goal) || 0, purpose: fd.purpose || '', goalDate: fd.goalDate || '' });
+        if (fd.type === 'invest') Object.assign(body, { asset: fd.asset || 'gold', value: fd.value ?? '', weight: fd.weight ?? '' });
         if (fd.type === 'card') Object.assign(body, { limit: Number(fd.limit) || 0, dueDay: fd.dueDay ? Number(fd.dueDay) : null, statementDay: fd.statementDay ? Number(fd.statementDay) : null, cycleBudget: Number(fd.cycleBudget) || 0 });
         if (fd.type === 'loan') {
           Object.assign(body, { monthlyPayment: Number(fd.monthlyPayment) || 0, rate: Number(fd.rate) || 0, principal: Number(fd.principal) || 0, dueDay: fd.dueDay ? Number(fd.dueDay) : null, viaCard: fd.viaCard || null, installments: Number(fd.installments) || 0 });

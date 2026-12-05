@@ -115,6 +115,7 @@ export function createApp({ cfg, store, loadAsset, files, speechToText, freeAi }
     ['POST', /^\/api\/tx$/, api((u, b) => ({ tx: ops.addTx(u, b, 'app') }))],
     ['PATCH', /^\/api\/tx\/([\w-]+)$/, api((u, b, id) => ({ tx: ops.updateTx(u, id, b) }))],
     ['DELETE', /^\/api\/tx\/([\w-]+)$/, api((u, _b, id) => ({ tx: ops.deleteTx(u, id) }))],
+    ['POST', /^\/api\/tx\/([\w-]+)\/invest$/, api((u, b, id) => ops.txToInvest(u, id, b.kind))],
     ['PUT', /^\/api\/settings$/, api((u, b) => (ops.applySettings(u, b), publicState(u)))],
     ['POST', /^\/api\/accounts$/, api((u, b) => ({ account: ops.addAccount(u, b) }))],
     ['POST', /^\/api\/accounts\/([\w-]+)\/countall$/, api((u, _b, id) => ({ counted: ops.countAllFor(u, id) }))],

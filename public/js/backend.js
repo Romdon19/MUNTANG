@@ -74,6 +74,7 @@ export function remoteBackend() {
     addTx: (b) => post('/api/tx', b),
     updateTx: (id, b) => req('PATCH', `/api/tx/${id}`, b),
     deleteTx: (id) => req('DELETE', `/api/tx/${id}`),
+    txToInvest: (id, kind) => req('POST', `/api/tx/${id}/invest`, { kind }),
     saveSettings: (b) => req('PUT', '/api/settings', b),
     addAccount: (b) => post('/api/accounts', b),
     updateAccount: (id, b) => req('PATCH', `/api/accounts/${id}`, b),
@@ -104,7 +105,7 @@ export function remoteBackend() {
 }
 
 // ---------------- local (in-browser) ----------------
-const LS_KEY = 'muntang-local-v4';
+const LS_KEY = 'muntang-local-v5';
 const LOCAL_USER = 'local-user';
 
 export function localBackend({ logoUrl, moods, iconMap, onOpenDashboard } = {}) {
@@ -167,6 +168,7 @@ export function localBackend({ logoUrl, moods, iconMap, onOpenDashboard } = {}) 
     addTx: (b) => mutate((u) => ({ tx: ops.addTx(u, b, 'app') })),
     updateTx: (id, b) => mutate((u) => ({ tx: ops.updateTx(u, id, b) })),
     deleteTx: (id) => mutate((u) => ({ tx: ops.deleteTx(u, id) })),
+    txToInvest: (id, kind) => mutate((u) => ops.txToInvest(u, id, kind)),
     saveSettings: (b) =>
       mutate((u) => {
         ops.applySettings(u, b);

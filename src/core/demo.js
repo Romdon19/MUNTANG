@@ -50,13 +50,14 @@ export function seedDemo(user, now = new Date()) {
     { id: 'iphone', type: 'loan', name: 'iPhone 15', monthlyPayment: 580.56, installments: 36, principal: 20900.16, viaCard: 'kcard' },
     { id: 'car', type: 'loan', name: 'ผ่อนรถ', provider: 'kbank', principal: 120000, monthlyPayment: 6500, rate: 3.5, dueDay: 5 },
     { id: 'ton', type: 'receivable', name: 'ต้น (ยืมไป)' },
+    { id: 'gold', type: 'invest', asset: 'gold', name: 'ออมทอง', weight: 0.9 },
   ];
   user.accounts.find((a) => a.id === 'scb').goalDate = addDays(today, 190); // ต้องมีเงินออมครบภายใน ~6 เดือน
   user.settings.defaultWallet = 'cash';
   const DAYS = 184;
   const start = addDays(today, -DAYS);
   const startAt = new Date(`${start}T00:00:00.000Z`);
-  for (const [id, v] of [['cash', 3000], ['bank', 15000], ['scb', 30000], ['tmw', 300], ['card', 0], ['kcard', 0], ['iphone', 580.56 * 30], ['car', 72000], ['ton', 0]]) ops.setBalance(user, id, v, startAt);
+  for (const [id, v] of [['cash', 3000], ['bank', 15000], ['scb', 30000], ['tmw', 300], ['card', 0], ['kcard', 0], ['iphone', 580.56 * 30], ['car', 72000], ['ton', 0], ['gold', 0]]) ops.setBalance(user, id, v, startAt);
   const walletOf = (r) => (r < 0.4 ? 'cash' : r < 0.78 ? 'bank' : 'tmw');
   const add = (date, note, categoryId, amount, type = 'expense', wallet) =>
     ops.addTx(user, { date, note, categoryId, amount, type, wallet: wallet || walletOf(rand()) }, rand() > 0.85 ? 'slip' : 'chat');
@@ -81,6 +82,7 @@ export function seedDemo(user, now = new Date()) {
     if (day === 15) add(d, 'ขายของออนไลน์', 'sales', between(1500, 3500), 'income', 'bank');
     if (day === 2) move(d, 'bank', 'scb', 3000);
     if (day === 5) move(d, 'bank', 'car', 6500);
+    if (day === 15) move(d, 'bank', 'gold', 1000); // ออมทองเดือนละ 1,000 (ไม่ใช่รายจ่าย)
     if (i === 20) move(d, 'bank', 'ton', 1500);
     // เงินไม่พอ ยืมเงินออมไปหมุน แล้วคืนบางส่วน
     if (i === 12) move(d, 'scb', 'bank', 2500);

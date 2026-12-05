@@ -10,6 +10,15 @@ export const ACCOUNT_TYPES = {
   card: { name: 'บัตรเครดิต', emoji: '💳' },
   loan: { name: 'หนี้สิน', emoji: '🧾' },
   receivable: { name: 'ค้างรับ', emoji: '🤝' },
+  invest: { name: 'ทอง · ลงทุน', emoji: '🪙' },
+};
+/** สินทรัพย์ลงทุน: ซื้อ = โอนเข้า (ไม่ใช่รายจ่าย) ขาย = โอนออก · ยอด = ต้นทุน, value = มูลค่าตอนนี้ (ใส่เอง) */
+export const ASSET_KINDS = {
+  gold: { name: 'ทอง', emoji: '🪙' },
+  fund: { name: 'กองทุน', emoji: '📊' },
+  stock: { name: 'หุ้น', emoji: '📈' },
+  crypto: { name: 'คริปโต', emoji: '🪙' },
+  other: { name: 'ลงทุนอื่นๆ', emoji: '💼' },
 };
 /** ประเภทที่เป็นหนี้ (ยอด = ยอดค้างจ่าย) และประเภทที่ใช้จ่ายได้ (เลือกเป็นช่องทางจ่ายของรายการ) */
 export const LIABILITY = ['card', 'loan'];
@@ -53,7 +62,7 @@ export const PROVIDERS = [
 ];
 export const PROVIDER_MAP = Object.fromEntries(PROVIDERS.map((p) => [p.id, p]));
 
-const TYPE_COLOR = { cash: '#2F9E44', bank: '#475569', ewallet: '#F97316', card: '#1A1A1A', loan: '#E5484D', receivable: '#0EA5A4' };
+const TYPE_COLOR = { cash: '#2F9E44', bank: '#475569', ewallet: '#F97316', card: '#1A1A1A', loan: '#E5484D', receivable: '#0EA5A4', invest: '#D4A017' };
 
 /** key ของไอคอน: ธนาคาร (kbank, scb, ...) หรือประเภท (cash, bank, ...) ถ้าไม่ระบุธนาคาร */
 export const iconKey = (a) => (PROVIDER_MAP[a.provider] ? a.provider : ACCOUNT_TYPES[a.type] ? a.type : 'bank');
@@ -66,6 +75,7 @@ const TYPE_GLYPH = {
   card: '<rect x="12" y="22" width="56" height="38" rx="6"/><path d="M12 32h56M20 50h14"/>',
   loan: '<path d="M24 14h32v52l-8-6-8 6-8-6-8 6z"/><path d="M32 28h16M32 38h16M32 48h10"/>',
   receivable: '<circle cx="48" cy="44" r="16"/><path d="M48 36v16M12 32h20M26 25l7 7-7 7"/>',
+  invest: '<path d="M14 58l6-14h18l6 14zM36 58l6-14h18l6 14zM25 40l6-14h18l6 14z"/>',
 };
 
 /** ไอคอน SVG วงกลม 80x80 (ทรงเดียวกับโลโก้ธนาคาร): ธนาคาร = พื้นสีประจำ + ตัวย่อ, ประเภท = พื้นสี + ภาพเส้น */
@@ -101,7 +111,7 @@ export function decorate(a) {
   return {
     ...a,
     name,
-    emoji: t.emoji,
+    emoji: a.type === 'invest' ? ASSET_KINDS[a.asset]?.emoji || t.emoji : t.emoji,
     color: p?.color || TYPE_COLOR[a.type] || TYPE_COLOR.bank,
     short: name.length <= 7 ? name : p?.short || name.slice(0, 7),
     typeName: t.name,
@@ -382,7 +392,13 @@ export function accountBalances(user, cycle, now = new Date()) {
     // ยังไม่ได้ตั้งยอด แต่มีรายการแล้ว → นับจาก 0 + เงินเข้า − เงินออก (บอกว่าเป็นยอดประมาณ)
     const estimated = !known && f.count > 0;
     const breakdown = { opening: a.opening || 0, since: a.since || null, setAt: a.setAt || null, setValue: a.setValue ?? null, txIn: round(f.txIn), txOut: round(f.txOut), xIn: round(f.in - f.txIn), xOut: round(f.xOut), skip: round(f.skip), skipN: f.skipN };
-    return { ...d, known: known || estimated, estimated, balance: round((a.opening || 0) + f.in - f.out), spent: round(f.spent), count: f.count, breakdown };
+    const balance = round((a.opening || 0) + f.in - f.out);
+    if (a.type === 'invest') {
+      // ยอด = ต้นทุน (เงินที่ซื้อเข้า − ที่ขายออก) · worth = มูลค่าตอนนี้ที่ผู้ใช้ใส่เอง (ไม่ใส่ = เท่าต้นทุน)
+      const worth = a.value != null ? round(a.value) : balance;
+      return { ...d, known: true, estimated: false, balance, worth, gain: round(worth - balance), gainPct: balance > 0 ? (worth - balance) / balance : 0, asset: a.asset || 'gold', weight: a.weight ?? null, valueAt: a.valueAt || null, spent: 0, count: f.count, breakdown };
+    }
+    return { ...d, known: known || estimated, estimated, balance, spent: round(f.spent), count: f.count, breakdown };
   });
 }
 
@@ -401,7 +417,7 @@ export function payoffMonths(owed, payment, rate = 0) {
  * cash = เงินที่ใช้ได้ (เงินสด+ธนาคาร+e-Wallet), receivable = ค้างรับ, debt = บัตร + หนี้สิน, net = สินทรัพย์ − หนี้
  */
 export function accountTotals(balances) {
-  const t = { cash: 0, receivable: 0, cardDebt: 0, instDebt: 0, loanDebt: 0, limit: 0, monthlyPayments: 0, payThisMonth: 0 };
+  const t = { cash: 0, receivable: 0, invest: 0, investCost: 0, cardDebt: 0, instDebt: 0, loanDebt: 0, limit: 0, monthlyPayments: 0, payThisMonth: 0 };
   for (const a of balances) {
     if (a.archived || !a.known) continue;
     if (a.type === 'card') {
@@ -416,6 +432,7 @@ export function accountTotals(balances) {
       }
       if (a.used > 0) t.monthlyPayments += a.monthlyPayment || 0;
     } else if (a.type === 'receivable') t.receivable += a.balance;
+    else if (a.type === 'invest') (t.invest += a.worth), (t.investCost += a.balance);
     else t.cash += a.balance;
   }
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -423,6 +440,9 @@ export function accountTotals(balances) {
   return {
     cash: r2(t.cash),
     receivable: r2(t.receivable),
+    invest: r2(t.invest),
+    investCost: r2(t.investCost),
+    investGain: r2(t.invest - t.investCost),
     cardDebt: r2(t.cardDebt),
     instDebt: r2(t.instDebt),
     loanDebt: r2(t.loanDebt),
@@ -430,7 +450,7 @@ export function accountTotals(balances) {
     limit: t.limit,
     monthlyPayments: r2(t.monthlyPayments),
     payThisMonth: r2(t.payThisMonth),
-    assets: r2(t.cash + t.receivable),
-    net: r2(t.cash + t.receivable - debt),
+    assets: r2(t.cash + t.receivable + t.invest),
+    net: r2(t.cash + t.receivable + t.invest - debt),
   };
 }
