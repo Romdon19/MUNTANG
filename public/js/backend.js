@@ -12,34 +12,55 @@ const cfg = () => window.MUNTANG_CONFIG || {};
 export function remoteBackend() {
   let token = null;
 
+  const inLiffSetup = () => !!(cfg().liffId && window.liff);
+  let liffReady = null;
+
+  // ล็อกอินผ่าน LIFF แล้วแลกเป็นโทเคนของเรา (fresh = ทิ้งการล็อกอินเก่าที่อาจหมดอายุ แล้วล็อกอินใหม่)
+  async function liffToken(fresh = false) {
+    liffReady ||= window.liff.init({ liffId: cfg().liffId });
+    await liffReady;
+    if (fresh && window.liff.isLoggedIn() && !window.liff.isInClient()) window.liff.logout();
+    if (!window.liff.isLoggedIn()) {
+      window.liff.login({ redirectUri: location.href });
+      await new Promise(() => {}); // รอ redirect
+    }
+    const res = await fetch('/api/auth/liff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: window.liff.getIDToken() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.token) return data.token;
+    // ID token ของ LINE หมดอายุ (มักเกิดตอนเปิดในเบราว์เซอร์บนคอม) → ล็อกอินใหม่หนึ่งครั้ง
+    if (!fresh) return liffToken(true);
+    throw new Error(data.error || 'เข้าสู่ระบบไม่สำเร็จ');
+  }
+
+  function keep(t) {
+    token = t;
+    try { sessionStorage.setItem('muntang-token', t); } catch {}
+  }
+
   async function authenticate() {
     const params = new URLSearchParams(location.search);
     const fromUrl = params.get('t');
     if (fromUrl) {
-      token = fromUrl;
-      try { sessionStorage.setItem('muntang-token', token); } catch {}
+      keep(fromUrl);
       history.replaceState(null, '', location.pathname);
       return;
     }
     try { token = sessionStorage.getItem('muntang-token'); } catch {}
     if (token) return;
-    if (cfg().liffId && window.liff) {
-      await window.liff.init({ liffId: cfg().liffId });
-      if (!window.liff.isLoggedIn()) {
-        window.liff.login({ redirectUri: location.href });
-        await new Promise(() => {}); // รอ redirect
-      }
-      const r = await post('/api/auth/liff', { idToken: window.liff.getIDToken() }, false);
-      token = r.token;
+    if (inLiffSetup()) {
+      keep(await liffToken());
     } else if (cfg().demoMode) {
-      token = (await post('/api/auth/demo', {}, false)).token;
+      keep((await post('/api/auth/demo', {}, false)).token);
     } else {
       throw new Error('กรุณาเปิดผ่าน LINE หรือจากลิงก์ที่บอทส่งให้');
     }
-    try { sessionStorage.setItem('muntang-token', token); } catch {}
   }
 
-  async function req(method, url, body, withAuth = true) {
+  async function req(method, url, body, withAuth = true, retried = false) {
     const res = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json', ...(withAuth && token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -47,6 +68,12 @@ export function remoteBackend() {
     });
     if (res.status === 401 && withAuth) {
       try { sessionStorage.removeItem('muntang-token'); } catch {}
+      token = null;
+      // โทเคนเก่าใช้ไม่ได้แล้ว → ถ้าเปิดผ่าน LIFF ได้ ให้ล็อกอินใหม่เองแล้วลองอีกครั้ง
+      if (!retried && inLiffSetup()) {
+        keep(await liffToken());
+        return req(method, url, body, withAuth, true);
+      }
       throw new Error('ลิงก์หมดอายุ กรุณาพิมพ์ "แดชบอร์ด" ในแชทเพื่อรับลิงก์ใหม่');
     }
     const data = await res.json();

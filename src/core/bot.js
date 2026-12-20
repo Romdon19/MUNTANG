@@ -8,7 +8,8 @@ import * as ops from './ops.js';
 import { retryOnConflict } from './conflict.js';
 import * as ui from './flex.js';
 
-const norm = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+// ตัดเครื่องหมายคำพูดที่ครอบทั้งข้อความออก (เช่นพิมพ์ "แดชบอร์ด" ตามที่บอทแนะนำ)
+const norm = (s) => s.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 const SUMMARY_WORDS = {
   today: ['สรุป', 'สรุปวันนี้', 'วันนี้', 'ยอดวันนี้', 'today'],

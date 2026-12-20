@@ -85,3 +85,10 @@ test('สรุปปี / สัปดาห์ที่แล้ว เข้�
   assert.match((await say(bot, 'สรุปปี')).messages[0].altText, /ปี 2569/);
   assert.match((await say(bot, 'สัปดาห์ที่แล้ว')).messages[0].altText, /สัปดาห์ที่แล้ว/);
 });
+
+test('พิมพ์คำสั่งครอบด้วยเครื่องหมายคำพูดก็เข้าใจ', async () => {
+  const bot = mkBot(memStore());
+  for (const t of ['"แดชบอร์ด"', 'แดชบอร์ด"', '“แดชบอร์ด”']) {
+    assert.match((await say(bot, t)).messages[0].text, /เปิดแดชบอร์ด/, t);
+  }
+});
