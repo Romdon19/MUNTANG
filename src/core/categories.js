@@ -11,7 +11,7 @@ export const CATEGORIES = [
   },
   {
     id: 'cafe', name: 'กาแฟ/ขนม', emoji: '☕', type: 'expense', color: '#9C6B30',
-    keywords: ['กาแฟ', 'ชา', 'ชานม', 'ชาไทย', 'ชาเขียว', 'โกโก้', 'นม', 'น้ำ', 'น้ำดื่ม', 'น้ำปั่น', 'สมูทตี้', 'ขนม', 'เบเกอรี่', 'เค้ก', 'บิงซู',
+    keywords: ['กาแฟ', 'คาเฟ่', 'ค่าเฟ่', 'cafe', 'coffee', 'ชา', 'ชานม', 'ชาไทย', 'ชาเขียว', 'โกโก้', 'นม', 'น้ำ', 'น้ำดื่ม', 'น้ำปั่น', 'สมูทตี้', 'ขนม', 'เบเกอรี่', 'เค้ก', 'บิงซู',
       'ไอติม', 'ไอศกรีม', 'ผลไม้', 'โดนัท', 'ครัวซองต์', 'starbucks', 'สตาร์บัค', 'cafe', 'คาเฟ่', 'อเมซอน', 'ไข่มุก', 'มัทฉะ', 'ลาเต้', 'บราวนี่', 'ของหวาน', 'ขนมหวาน', 'คุกกี้', 'ช็อกโกแลต', 'เต้าหู้', 'koi', 'โคอิ', 'เต่าบิน', 'chatime', 'ชาตรามือ', 'กาแฟพันธุ์ไทย', 'คาเฟ่อเมซอน'],
   },
   {
@@ -59,15 +59,15 @@ export const CATEGORIES = [
   },
   {
     id: 'gadget', name: 'ไอที/แกดเจ็ต', emoji: '💻', type: 'expense', color: '#3B3934',
-    keywords: ['ไอที', 'มือถือ', 'หูฟัง', 'คอม', 'โน้ตบุ๊ก', 'ipad', 'iphone', 'แท็บเล็ต', 'สายชาร์จ', 'เคส', 'ฟิล์ม', 'เมาส์', 'คีย์บอร์ด', 'banana', 'advice'],
+    keywords: ['ไอที', 'มือถือ', 'หูฟัง', 'คอม', 'โน้ตบุ๊ก', 'ipad', 'iphone', 'แท็บเล็ต', 'สายชาร์จ', 'เคส', 'ฟิล์ม', 'เมาส์', 'คีย์บอร์ด', 'banana', 'advice', 'เทคโนโลยี', 'นาฬิกา', 'smartwatch', 'garmin', 'gamin', 'apple watch'],
   },
   {
     id: 'fun', name: 'บันเทิง', emoji: '🎮', type: 'expense', color: '#EB6834',
-    keywords: ['หนัง', 'ดูหนัง', 'เกม', 'game', 'steam', 'เติมเกม', 'คอนเสิร์ต', 'เหล้า', 'เบียร์', 'ปาร์ตี้', 'คาราโอเกะ', 'บาร์', 'ผับ', 'โบว์ลิ่ง'],
+    keywords: ['หนัง', 'ดูหนัง', 'เกม', 'game', 'steam', 'เติมเกม', 'คอนเสิร์ต', 'เหล้า', 'เบียร์', 'ปาร์ตี้', 'คาราโอเกะ', 'บาร์', 'ผับ', 'โบว์ลิ่ง', 'บันเทิง', 'โรงหนัง', 'egv', 'major cineplex', 'sf cinema', 'cinema'],
   },
   {
     id: 'subscription', name: 'สมาชิก/แอป', emoji: '📺', type: 'expense', color: '#6250D6',
-    keywords: ['netflix', 'youtube', 'spotify', 'disney', 'premium', 'icloud', 'chatgpt', 'claude', 'apple music', 'viu', 'wetv', 'line tv', 'ค่าสมาชิก', 'subscription', 'google one'],
+    keywords: ['netflix', 'youtube', 'spotify', 'disney', 'premium', 'icloud', 'chatgpt', 'claude', 'apple music', 'viu', 'wetv', 'line tv', 'ค่าสมาชิก', 'subscription', 'google one', 'microsoft 365', 'office 365', 'microsoft*', 'adobe', 'canva', 'openai', 'anthropic'],
   },
   {
     id: 'travel', name: 'ท่องเที่ยว/ที่พัก', emoji: '✈️', type: 'expense', color: '#2A78D6',
@@ -76,7 +76,7 @@ export const CATEGORIES = [
   },
   {
     id: 'health', name: 'สุขภาพ', emoji: '💊', type: 'expense', color: '#1BAF7A',
-    keywords: ['ยา', 'หมอ', 'โรงพยาบาล', 'รพ', 'คลินิก', 'ทำฟัน', 'หมอฟัน', 'วิตามิน', 'ตรวจสุขภาพ', 'แว่น', 'คอนแทค'],
+    keywords: ['ยา', 'หมอ', 'โรงพยาบาล', 'รพ', 'คลินิก', 'ทำฟัน', 'หมอฟัน', 'วิตามิน', 'ตรวจสุขภาพ', 'แว่น', 'คอนแทค', 'ค่าฟัน', 'ทันตกรรม', 'ฟันปลอม', 'จัดฟัน', 'dental', 'clinic', 'hospital', 'optical', 'สุขภาพ'],
   },
   {
     id: 'sport', name: 'กีฬา/ฟิตเนส', emoji: '🏋️', type: 'expense', color: '#008300',

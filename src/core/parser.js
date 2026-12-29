@@ -95,6 +95,16 @@ function cleanNote(s) {
 function splitLine(line) {
   const matches = [...line.matchAll(AMOUNT_RE)];
   if (!matches.length) return [];
+  // "89 บาท อาหาร KFC-12331 (PT RATCHADA)" = ยอดขึ้นต้นบรรทัดพร้อมหน่วยเงิน → ที่เหลือทั้งหมดคือชื่อรายการ
+  // (ตัวเลขในชื่อร้าน เช่น 3044, 365, 12331 ไม่ใช่ยอดอีกรายการ) ยกเว้นมียอดที่มีหน่วยเงินอีกในบรรทัด
+  const first = matches[0];
+  const unit = /^\s*(บาท|บ\.|฿|thb)/i;
+  const lead = line.slice(0, first.index).replace(/[฿\s-]/g, '') === '';
+  const afterFirst = line.slice(first.index + first[0].length);
+  if (lead && matches.length > 1 && (unit.test(afterFirst) || /฿\s*$/.test(line.slice(0, first.index)))) {
+    const moreMoney = matches.slice(1).some((m) => unit.test(line.slice(m.index + m[0].length)) || /฿\s*$/.test(line.slice(0, m.index)));
+    if (!moreMoney) return [{ note: cleanNote(afterFirst), amount: toAmount(first[1], first[2], first[3]) }];
+  }
   const out = [];
   let cursor = 0;
   for (let i = 0; i < matches.length; i++) {

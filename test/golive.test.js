@@ -92,3 +92,19 @@ test('พิมพ์คำสั่งครอบด้วยเครื่�
     assert.match((await say(bot, t)).messages[0].text, /เปิดแดชบอร์ด/, t);
   }
 });
+
+test('วางรายการบัตรเครดิต: ตัวเลขในชื่อร้านไม่กลายเป็นรายการใหม่', async () => {
+  const { parseEntries } = await import('../src/core/parser.js');
+  const accounts = [{ id: 'p', type: 'card', name: 'PLATINUM' }];
+  const text = 'วันที่ 27/11/26\n110 บาท บันเทิง EGV 3044 C CON-MALL 8. PLATINUM\n\nวันที่ 30/11/26\n369 บาท เทคโโลยี MICROSOFT*MICROSOFT 365 F. PLATINUM\n\nวันที่ 02/12/26\n159 บาท  อาหาร KFC-12331 (PT RATCHADA). PLATINUM\n\nวันที่ 17/12/26\n4,440 บาท ค่าฟัน RSC DENTAL CLINIC. PLATINUM';
+  const { items } = parseEntries(text, { now: new Date('2026-12-29T05:00:00Z'), accounts, defaultWallet: 'cash' });
+  assert.deepEqual(items.map((i) => [i.date, i.amount, i.categoryId, i.wallet]), [
+    ['2026-11-27', 110, 'fun', 'p'],
+    ['2026-11-30', 369, 'subscription', 'p'],
+    ['2026-12-02', 159, 'food', 'p'],
+    ['2026-12-17', 4440, 'health', 'p'],
+  ]);
+  // หลายยอดในบรรทัดเดียวยังแยกเหมือนเดิม
+  assert.equal(parseEntries('ข้าว 50 กาแฟ 40').items.length, 2);
+  assert.equal(parseEntries('100 บาท ข้าว 50 บาท ขนม').items.length, 2);
+});
