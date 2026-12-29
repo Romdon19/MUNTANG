@@ -37,7 +37,7 @@ export function createAI(config) {
         ],
         SLIP_SCHEMA
       );
-      return cleanSlip(out);
+      return cleanSlip(out, new Date(`${today}T12:00:00+07:00`));
     },
 
     async parseText(text, today) {

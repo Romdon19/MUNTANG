@@ -14,8 +14,42 @@ test('cleanSlip fixes loose model output', () => {
   const s = cleanSlip({ isSlip: 'true', amount: '1,250.50 บาท', direction: 'expense', categoryId: 'salary', date: '26/10/2569', note: 'ค่าอาหาร' });
   assert.equal(s.isSlip, true);
   assert.equal(s.amount, 1250.5);
-  assert.equal(s.categoryId, 'other'); // หมวดรายรับใช้กับรายจ่ายไม่ได้
-  assert.equal(s.date, ''); // วันที่ผิดรูปแบบ -> ใช้วันนี้แทน
+  assert.equal(s.categoryId, 'food'); // หมวดรายรับใช้กับรายจ่ายไม่ได้ → เดาใหม่จาก "ค่าอาหาร"
+  assert.equal(s.date, '2026-10-26'); // 26/10/2569 (พ.ศ.) → ค.ศ.
+  assert.equal(cleanSlip({ isSlip: true, amount: 50, date: '2026-13-45' }).date, ''); // วันที่ไม่มีจริง → ใช้วันนี้แทน
+});
+
+test('Workers AI: โมเดลหลักอ่านยอดไม่ออก → ถอดตัวอักษรด้วยโมเดลสำรองแล้วหายอดเอง', async () => {
+  const calls = [];
+  const fakeAI = {
+    run: async (model, input) => {
+      calls.push(model);
+      if (input.response_format) return { response: { isSlip: false, kind: 'other', amount: 0, text: '' } };
+      if (model.includes('llama')) return { response: 'อ่านไม่ออก' };
+      return { response: 'ttb touch\nโอนเงินสำเร็จ\nจำนวนเงิน\n฿ 750.00\n29 Dec 26 09:41\nไปยัง\nร้านป้าแดง' };
+    },
+  };
+  const s = await createWorkersAI(fakeAI).readSlip({ data: 'eA==' }, '2026-12-29');
+  assert.equal(s.isSlip, true);
+  assert.equal(s.amount, 750);
+  assert.equal(s.date, '2026-12-29');
+  assert.equal(s.receiver, 'ร้านป้าแดง');
+  assert.ok(calls.some((m) => m.includes('gemma')));
+});
+
+test('Workers AI: โมเดลหลักล่ม → ยังอ่านจากโมเดลสำรองได้ · ล่มหมด → แจ้ง error', async () => {
+  const ok = { run: async (model) => { if (model.includes('llama')) throw new Error('3040: capacity'); return { response: 'ชำระเงินสำเร็จ\nจำนวนเงิน 200.00 บาท\nเป๋าตัง' }; } };
+  assert.equal((await createWorkersAI(ok).readSlip({ data: 'eA==' }, '2026-12-29')).amount, 200);
+  const down = { run: async () => { throw new Error('daily quota'); } };
+  await assert.rejects(() => createWorkersAI(down).readSlip({ data: 'eA==' }, '2026-12-29'), /quota/);
+});
+
+test('Workers AI: รูปทั่วไป (ไม่ใช่สลิป) ไม่ลองซ้ำให้เปลืองโควตา', async () => {
+  let n = 0;
+  const photo = { run: async () => (n++, { response: { isSlip: false, kind: 'other', amount: 0, text: 'แมวนอนบนโซฟา' } }) };
+  const s = await createWorkersAI(photo).readSlip({ data: 'eA==' }, '2026-12-29');
+  assert.equal(s.isSlip, false);
+  assert.equal(n, 1);
 });
 
 test('free Workers AI reads a slip end to end (mocked model)', async () => {

@@ -957,6 +957,22 @@ export function createBot(deps) {
     return Date.now() - new Date(last.createdAt).getTime() < 15 * 60 * 1000 ? last : null;
   }
 
+  /** สลิปนี้จ่ายจากบัญชีไหนของเรา: ชื่อบัญชีตรง → ธนาคาร/แอปเดียวกัน → บัญชีตั้งต้น */
+  function slipWallet(user, slip) {
+    const byName = guessAccount(slip.bank || '', user.accounts, { strict: true })?.id;
+    if (byName) return byName;
+    const provider = guessProvider(slip.bank || '');
+    const same = provider && user.accounts.filter((a) => !a.archived && (a.provider || guessProvider(a.name, a.type)) === provider && ['bank', 'ewallet', 'card'].includes(a.type));
+    if (same?.length) {
+      // หลายบัญชีธนาคารเดียวกัน: เลือกบัญชีตั้งต้นถ้าอยู่ในนั้น ไม่งั้นบัญชีที่ใช้ล่าสุด
+      const def = same.find((a) => a.id === user.settings.defaultWallet);
+      if (def) return def.id;
+      const recent = [...user.txs].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).find((t) => same.some((a) => a.id === t.wallet));
+      return recent ? recent.wallet : same[0].id;
+    }
+    return slip.kind === 'receipt' && !slip.bank ? 'cash' : 'bank';
+  }
+
   async function handleImage(user, event, sess = {}) {
     const ctx = ctxFor(user);
     let img = null;
@@ -1005,8 +1021,9 @@ export function createBot(deps) {
         amount: slip.amount,
         categoryId: slip.categoryId,
         note: slip.note || (counterpart ? `${slip.direction === 'income' ? 'รับจาก' : 'โอนให้'} ${counterpart}` : 'สลิป'),
-        date: slip.date || todayStr(now()),
-        wallet: guessAccount(slip.bank || '', user.accounts, { strict: true })?.id || (slip.kind === 'receipt' && !slip.bank ? 'cash' : 'bank'),
+        // วันที่บนสลิปอ่านเพี้ยนเป็นอนาคต → ใช้วันนี้
+        date: slip.date && slip.date <= todayStr(new Date(now().getTime() + 86400000)) ? slip.date : todayStr(now()),
+        wallet: slipWallet(user, slip),
         ref: slip.ref,
         meta: { bank: slip.bank, receiver: slip.receiver, sender: slip.sender, time: slip.time },
         ...(sess.by ? { by: sess.by } : {}),
