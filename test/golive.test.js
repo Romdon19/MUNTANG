@@ -126,3 +126,21 @@ test('ส่งวันที่แยกข้อความ: จำวัน
     ['ข้าว', '2026-12-18'],
   ]);
 });
+
+test('สรุปบัตร: ยอดค้าง บิลล่าสุด หมวด และรายการ', async () => {
+  const store = memStore();
+  const bot = mkBot(store);
+  await say(bot, 'เพิ่มบัตร KTC PLATINUM วงเงิน 50000');
+  await say(bot, 'วันที่ 10/11/26\n4,440 บาท ค่าฟัน RSC DENTAL CLINIC. PLATINUM\n\nวันที่ 12/11/26\n159 บาท อาหาร KFC-12331 PLATINUM');
+  await say(bot, 'ตั้งบัตร PLATINUM ตัดรอบ 15 จ่าย 1');
+  for (const t of ['สรุปบัตร', 'ยอดบัตร PLATINUM', 'บัตร platinum', 'PLATINUM']) {
+    const m = (await say(bot, t)).messages[0];
+    assert.match(m.text, /💳 KTC PLATINUM/, t);
+    assert.match(m.text, /ยอดค้างทั้งหมด ฿4,599/, t);
+  }
+  const text = (await say(bot, 'สรุปบัตร PLATINUM')).messages[0].text;
+  assert.match(text, /บิลล่าสุด 16 ต\.ค\. – 15 พ\.ย\./);
+  assert.match(text, /สุขภาพ ฿4,440/);
+  // คำอื่นที่มี "บัตร" ยังจดเป็นรายการปกติ
+  assert.match((await say(bot, 'บัตรคอนเสิร์ต 2000')).messages[0].altText, /คอนเสิร์ต/);
+});

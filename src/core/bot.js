@@ -166,6 +166,52 @@ export function createBot(deps) {
   const AMT = '([\\d,]+(?:\\.\\d+)?)\\s*(k(?![a-z+])|พัน)?'; // k = พัน แต่ไม่ใช่ K ของชื่อ เช่น "K+ PLUS" "KTC"
   const num = (v, k) => Number(String(v).replace(/,/g, '')) * (k ? 1000 : 1);
 
+  /** ข้อความสรุปบัตร 1 ใบ: ยอดค้าง บิลที่ต้องจ่าย รอบนี้/บิลล่าสุดรูดไปเท่าไร หมวดไหน รายการล่าสุด */
+  function cardSummary(user, c) {
+    const today = todayStr(now());
+    const d = (s) => thaiDate(s, { year: false });
+    const dayBefore = (s) => todayStr(new Date(new Date(`${s}T12:00:00+07:00`).getTime() - 86400000));
+    const monthBefore = (s) => {
+      const [y, m, dd] = s.split('-').map(Number);
+      const last = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+      return `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}-${String(Math.min(dd, last)).padStart(2, '0')}`;
+    };
+    const period = (from, to) => {
+      const txs = user.txs.filter((x) => x.wallet === c.id && x.type === 'expense' && x.date >= from && x.date <= to).sort((p, q) => (p.date < q.date ? 1 : -1));
+      return { from, to, txs, spent: Math.round(txs.reduce((v, x) => v + x.amount, 0) * 100) / 100 };
+    };
+    const detail = (p, title) => {
+      const L = ['', `${title} ${d(p.from)} – ${d(p.to)}`, `รูดไป ${money(p.spent)} · ${p.txs.length} รายการ`];
+      if (!p.txs.length) return L;
+      const byCat = {};
+      for (const x of p.txs) byCat[x.categoryId] = (byCat[x.categoryId] || 0) + x.amount;
+      for (const [id, v] of Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+        const cat = getCategory(id, user);
+        L.push(`${cat.emoji} ${cat.name} ${money(v)} (${Math.round((v / p.spent) * 100)}%)`);
+      }
+      L.push('ล่าสุด:');
+      for (const x of p.txs.slice(0, 5)) L.push(`• ${d(x.date)} ${String(x.note).slice(0, 28)} ${money(x.amount)}`);
+      if (p.txs.length > 5) L.push(`…และอีก ${p.txs.length - 5} รายการ`);
+      return L;
+    };
+    const L = [`💳 ${c.name}`];
+    L.push(`ยอดค้างทั้งหมด ${money(c.totalUsed ?? c.used)}${c.limit ? ` · วงเงินเหลือ ${money(c.available)} (ใช้ไป ${Math.round((c.pctUsed || 0) * 100)}%)` : ''}`);
+    if (c.cycle) {
+      if (c.cycle.due) {
+        const left = Math.round((new Date(c.cycle.due) - new Date(today)) / 86400000);
+        L.push(`🧾 บิลที่ต้องจ่าย ${money(c.payNow)} ภายใน ${d(c.cycle.due)}${left >= 0 ? ` (อีก ${left} วัน)` : ''}`);
+      }
+      const cur = period(c.cycle.from, c.cycle.to);
+      const prev = period(monthBefore(c.cycle.from), dayBefore(c.cycle.from));
+      L.push(...detail(cur, 'รอบนี้ (บิลหน้า)'));
+      if (prev.txs.length) L.push(...detail(prev, 'บิลล่าสุด'));
+    } else {
+      L.push(...detail(period(today.slice(0, 8) + '01', today), 'เดือนนี้'));
+      L.push('', `💡 ตั้งวันตัดรอบให้สรุปตามบิลจริง: "ตั้งบัตร ${c.name} ตัดรอบ 25 จ่าย 10"`);
+    }
+    return L.join('\n');
+  }
+
   function accountsReply(user, ctx, note) {
     const list = ops.accountList(user, now());
     const out = [ui.accountsMessage(list, accountTotals(list), { ...ctx, accounts: list })];
@@ -174,6 +220,20 @@ export function createBot(deps) {
 
   /** คำสั่งเกี่ยวกับบัญชี คืน null ถ้าไม่ใช่ (ให้ไปจดรายการตามปกติ) */
   function handleAccounts(user, raw, t, ctx) {
+    // สรุปบัตร: "สรุปบัตร" (ทุกใบ) / "ยอดบัตร PLATINUM" / "บัตร PLATINUM" / พิมพ์แค่ชื่อบัตร
+    {
+      const cards = ops.accountList(user, now()).filter((a) => a.type === 'card' && !a.archived);
+      const cm = t.match(/^(?:สรุป|ยอด|บิล|เช็ค|เช็ก|ดู)\s*(?:บัตร(?:เครดิต)?)?\s*(.*)$|^บัตร(?:เครดิต)?\s+(.+)$/);
+      const all = /^(?:สรุป|ยอด|บิล|เช็ค|เช็ก|ดู)\s*บัตร(?:เครดิต)?(?:ทั้งหมด)?$/.test(t);
+      const q = cm ? (cm[1] ?? cm[2] ?? '').trim() : t;
+      const hit = q && !/\d{3,}/.test(q) ? guessAccount(q, cards, { strict: true }) : null;
+      const exact = hit && !q.replace(new RegExp(hit.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim();
+      if (all || (hit && (cm || exact) && (cm ? exact || cm[2] : true))) {
+        const pick = all ? cards : cards.filter((c) => c.id === hit.id);
+        if (!pick.length) return [ui.textMsg('ยังไม่มีบัตรเครดิต เพิ่มก่อนด้วย "เพิ่มบัตร KTC วงเงิน 50000"')];
+        return [ui.textMsg(pick.slice(0, 6).map((c) => cardSummary(user, c)).join('\n\n━━━━━━━━━━\n\n').slice(0, 4900), ui.quickReplies(pick.slice(0, 3).map((c) => ({ label: `💳 จ่ายบัตร ${c.name}`.slice(0, 20), text: `จ่ายบัตร ${c.name}` }))))];
+      }
+    }
     if (ACCOUNT_WORDS.includes(t)) return accountsReply(user, ctx);
     if (HEALTH_WORDS.includes(t)) return [ui.healthMessage(ops.insightsFor(user, now()), ctx)];
     const find = (s, o) => (s ? guessAccount(s, user.accounts, { strict: true, ...o }) : null);
