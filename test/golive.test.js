@@ -144,3 +144,15 @@ test('สรุปบัตร: ยอดค้าง บิลล่าสุ�
   // คำอื่นที่มี "บัตร" ยังจดเป็นรายการปกติ
   assert.match((await say(bot, 'บัตรคอนเสิร์ต 2000')).messages[0].altText, /คอนเสิร์ต/);
 });
+
+test('ส่งสลิปตอน AI อ่านไม่สำเร็จ: บอทตอบบอก ไม่เงียบ', async () => {
+  const mk = (ai, getImage = async () => ({ data: 'eA==', mediaType: 'image/jpeg' })) =>
+    createBot({ store: memStore(), now: () => new Date('2026-11-20T05:00:00Z'), links: { dashboard: () => L, export: () => L, view: () => L, edit: () => L }, ai, getImage });
+  const img = (bot) => bot.handleEvent({ type: 'message', replyToken: 'r', source: { type: 'user', userId: 'U1' }, message: { type: 'image', id: 'm1' } });
+  const down = mk({ readSlip: async () => { throw new Error('quota exceeded'); }, parseText: async () => [] });
+  assert.match((await img(down)).messages[0].text, /ระบบอ่านสลิปไม่ว่าง/);
+  const noImg = mk({ readSlip: async () => ({}) }, async () => { throw new Error('404'); });
+  assert.match((await img(noImg)).messages[0].text, /โหลดรูปจาก LINE ไม่สำเร็จ/);
+  const ok = mk({ readSlip: async () => ({ isSlip: true, amount: 250, type: 'expense', direction: 'expense', note: 'ร้านอาหาร', categoryId: 'food', date: '2026-11-20' }) });
+  assert.match(JSON.stringify((await img(ok)).messages), /250/);
+});

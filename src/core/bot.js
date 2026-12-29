@@ -959,10 +959,28 @@ export function createBot(deps) {
 
   async function handleImage(user, event, sess = {}) {
     const ctx = ctxFor(user);
-    const img = deps.getImage ? await io.getImage(event) : null;
+    let img = null;
+    try {
+      img = deps.getImage ? await io.getImage(event) : null;
+    } catch (e) {
+      console.error('get image failed:', e.message);
+      if (sess.isGroup) return [];
+      return [ui.textMsg('โหลดรูปจาก LINE ไม่สำเร็จ 😵‍💫 ลองส่งรูปใหม่อีกครั้งนะ\nหรือพิมพ์ยอดเองได้เลย เช่น "ค่าอาหาร 250"')];
+    }
     let slip = null;
     if (deps.ai && img) {
-      slip = await io.readSlip(img, todayStr(now()));
+      try {
+        slip = await io.readSlip(img, todayStr(now()));
+      } catch (e) {
+        // AI ล่ม / โควตาฟรีวันนี้หมด / รูปใหญ่เกิน → บอกผู้ใช้ ไม่เงียบหายไป
+        console.error('read slip failed:', e.message);
+        const recent = recentTxForAttach(user);
+        if (recent && (await attach(user, recent, img))) {
+          return [ui.textMsg(`📎 แนบรูปเป็นหลักฐานให้ "${recent.note}" ${money(recent.amount)} แล้ว ดูได้ในแดชบอร์ด`)];
+        }
+        if (sess.isGroup) return [];
+        return [ui.textMsg('ตอนนี้ระบบอ่านสลิปไม่ว่าง 😵‍💫 (AI ทำงานไม่สำเร็จ หรือโควตาอ่านรูปฟรีของวันนี้หมด)\nลองส่งสลิปใหม่อีกครั้งในอีกสักพัก หรือพิมพ์ยอดเองได้เลย เช่น "โอนค่าห้อง 4500"')];
+      }
     }
     if (!slip || !slip.isSlip || !(slip.amount > 0)) {
       // ไม่ใช่สลิป: แนบเป็นหลักฐานให้รายการล่าสุดแทน

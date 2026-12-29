@@ -172,10 +172,18 @@ export function createApp({ cfg, store, loadAsset, files, speechToText, freeAi }
           const ledgerId = src.groupId || src.roomId || src.userId;
           // ไอคอนกำลังพิมพ์ใช้ได้เฉพาะแชทส่วนตัว
           if (src.type === 'user' && event.type === 'message' && ['image', 'audio', 'file'].includes(event.message.type)) {
-            await line.loading(src.userId, 40);
+            await line.loading(src.userId, 40).catch(() => {});
           }
           const bot = await botFor(ledgerId, url.origin);
-          const { messages } = await bot.handleEvent(event);
+          let messages;
+          try {
+            ({ messages } = await bot.handleEvent(event));
+          } catch (e) {
+            // งานพังกลางทาง: แชทส่วนตัวตอบขอโทษ ไม่ปล่อยให้เงียบ
+            console.error('webhook event failed:', e.message);
+            if (src.type !== 'user' || event.type !== 'message' || !event.replyToken) return;
+            messages = [{ type: 'text', text: 'ขอโทษนะ หัวหมุนทำงานพลาดไปนิดนึง 😵‍💫 ลองส่งใหม่อีกครั้งได้เลย' }];
+          }
           if (messages.length && event.replyToken) await line.reply(event.replyToken, messages);
         })().catch((e) => console.error('webhook event failed:', e.message))
       );
