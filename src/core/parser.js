@@ -144,15 +144,20 @@ export function parseEntries(text, opts = {}) {
   const today = todayStr(now);
 
   // วันที่ที่บรรทัดแรกระบุไว้ (เช่น "เมื่อวาน" บรรทัดเดียว) ใช้กับบรรทัดถัดไปด้วย
-  let carryDate = null;
+  // startDate = วันที่ที่ส่งมาเป็นข้อความก่อนหน้า (ส่ง "วันที่ 19/11/26" แยกข้อความ)
+  let carryDate = opts.startDate || null;
+  // วันที่บรรทัดท้ายสุดที่ยังไม่มีรายการตามมา → ให้บอทจำไว้ใช้กับข้อความถัดไป
+  let trailingDate = null;
   for (const raw of lines) {
     const { date, rest } = extractDate(raw, now);
     const lineDate = date || carryDate || today;
     if (date && !AMOUNT_RE.test(rest)) {
       carryDate = date;
+      trailingDate = date;
       AMOUNT_RE.lastIndex = 0;
       continue;
     }
+    trailingDate = null;
     AMOUNT_RE.lastIndex = 0;
     const withoutTime = rest.replace(TIME_RE, ' ').replace(/7-?(11|eleven)/gi, 'เซเว่น');
     const isIncome = INCOME_PREFIX_RE.test(withoutTime);
@@ -214,7 +219,7 @@ export function parseEntries(text, opts = {}) {
       });
     }
   }
-  return { items, unparsed };
+  return { items, unparsed, trailingDate };
 }
 
 /** แค่เช็คว่าข้อความน่าจะเป็นการจดเงิน (มีตัวเลข) */

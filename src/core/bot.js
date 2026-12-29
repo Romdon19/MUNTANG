@@ -795,8 +795,12 @@ export function createBot(deps) {
       if (!t) t = ops.addTrip(user, { name: tag[1], end: todayStr(now()) }, now());
       tripTag = { trip: t.id };
     }
+    // วันที่ที่ส่งมาแยกข้อความก่อนหน้า (ภายใน 15 นาที) ใช้กับข้อความนี้
+    const nd = user.nextDate;
+    const startDate = nd && now().getTime() - nd.at < 15 * 60 * 1000 ? nd.date : null;
     const parsed = parseEntries(text.replace(/^หารบิล/, 'หารบิล '), {
       now: now(),
+      startDate,
       customKeywords: user.settings.customKeywords,
       defaultWallet: user.settings.defaultWallet,
       incomeWallet: ops.incomeWallet(user),
@@ -805,6 +809,12 @@ export function createBot(deps) {
       prefer: [...user.txs].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((t) => t.wallet),
       user,
     });
+    // ส่งมาแค่วันที่ (หรือข้อความจบด้วยบรรทัดวันที่) → จำไว้ รายการในข้อความถัดไปจะลงวันนั้น
+    if (parsed.trailingDate) user.nextDate = { date: parsed.trailingDate, at: now().getTime() };
+    else if (parsed.items.length || nd) delete user.nextDate;
+    if (!parsed.items.length && parsed.trailingDate && !parsed.unparsed.length) {
+      return [ui.textMsg(`📅 รับวันที่ ${thaiDate(parsed.trailingDate)} แล้ว\nส่งรายการต่อได้เลย เช่น "89 บาท อาหาร" จะลงเป็นวันที่นี้ให้`)];
+    }
     // ประโยคยาว/กำกวมให้ AI ช่วยอ่าน (ถ้าตั้งค่า API key ไว้)
     // วางหลายบรรทัด (แบบรายการ วันที่ ยอด บัญชี ชื่อ) อ่านเองแม่นกว่า ไม่ต้องส่ง AI
     const complex = text.length > 25 && !text.trim().includes('\n') && /(แล้ว|กับ|และ|ไป|มา|อีก)/.test(text);

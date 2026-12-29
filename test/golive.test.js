@@ -108,3 +108,21 @@ test('วางรายการบัตรเครดิต: ตัวเล
   assert.equal(parseEntries('ข้าว 50 กาแฟ 40').items.length, 2);
   assert.equal(parseEntries('100 บาท ข้าว 50 บาท ขนม').items.length, 2);
 });
+
+test('ส่งวันที่แยกข้อความ: จำวันที่ไว้ใช้กับรายการในข้อความถัดไป', async () => {
+  const store = memStore();
+  const bot = mkBot(store);
+  assert.match((await say(bot, 'วันที่ 19/11/26')).messages[0].text, /รับวันที่/);
+  await say(bot, '89 บาท อาหาร POTATO CORNER');
+  await say(bot, 'กาแฟ 50');
+  // ข้อความที่จบด้วยวันที่ → รายการข้อความถัดไปได้วันนั้น
+  await say(bot, 'วันที่ 17/12/26\n596 บาท กางเกง GQ\n\nวันที่ 18/12/26');
+  await say(bot, '120 บาท ข้าว');
+  const dates = store.db.U1.txs.map((t) => [t.note, t.date]);
+  assert.deepEqual(dates, [
+    ['อาหาร POTATO CORNER', '2026-11-19'],
+    ['กาแฟ', '2026-11-20'],
+    ['กางเกง GQ', '2026-12-17'],
+    ['ข้าว', '2026-12-18'],
+  ]);
+});
