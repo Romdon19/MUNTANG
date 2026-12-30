@@ -166,6 +166,59 @@ export function createBot(deps) {
   const AMT = '([\\d,]+(?:\\.\\d+)?)\\s*(k(?![a-z+])|พัน)?'; // k = พัน แต่ไม่ใช่ K ของชื่อ เช่น "K+ PLUS" "KTC"
   const num = (v, k) => Number(String(v).replace(/,/g, '')) * (k ? 1000 : 1);
 
+  /** ตอบ "หนี้บัตรทั้งหมดเท่าไหร่ / เดือนนี้ต้องจ่ายเท่าไหร่" รวมทุกใบ (+หนี้ผ่อน/กู้อื่นถ้าถามหนี้ทั้งหมด) */
+  function debtOverview(user, { withLoans = false } = {}) {
+    const list = ops.accountList(user, now());
+    const cards = list.filter((a) => a.type === 'card' && !a.archived);
+    // ผ่อนผ่านบัตรนับรวมในบัตรแล้ว ไม่นับซ้ำ
+    const loans = withLoans ? list.filter((a) => a.type === 'loan' && !a.archived && !a.viaCard && a.used > 0) : [];
+    if (!cards.length && !loans.length) {
+      return ui.textMsg('ยังไม่มีบัตรเครดิตหรือหนี้ที่บันทึกไว้\nเพิ่มบัตรได้ด้วย "เพิ่มบัตร KTC วงเงิน 50000"');
+    }
+    const today = todayStr(now());
+    const d = (x) => thaiDate(x, { year: false });
+    const sum = (arr, f) => Math.round(arr.reduce((v, x) => v + (f(x) || 0), 0) * 100) / 100;
+    const L = [];
+    if (cards.length) {
+      const owed = sum(cards, (c) => c.totalUsed ?? c.used);
+      const bill = sum(cards, (c) => c.payNow);
+      L.push(`💳 หนี้บัตรเครดิตทั้งหมด ${money(owed)} (${cards.length} ใบ)`);
+      L.push(`🧾 บิลรอบนี้ที่ต้องจ่าย ${money(bill)}`);
+      L.push('');
+      for (const c of [...cards].sort((a, b) => (a.cycle?.due || '9') < (b.cycle?.due || '9') ? -1 : 1)) {
+        const owe = c.totalUsed ?? c.used;
+        if (!(owe > 0) && !(c.payNow > 0)) {
+          L.push(`• ${c.name}: ไม่มียอดค้าง ✅`);
+          continue;
+        }
+        let due = '';
+        if (c.cycle?.due) {
+          const left = Math.round((new Date(c.cycle.due) - new Date(today)) / 86400000);
+          due = ` ภายใน ${d(c.cycle.due)}${left >= 0 ? ` (อีก ${left} วัน)` : ' ⚠️ เลยกำหนด'}`;
+        }
+        L.push(`• ${c.name}: จ่ายบิลนี้ ${money(c.payNow)}${due}`);
+        const extra = [];
+        if (c.instDue > 0) extra.push(`รวมค่างวดผ่อน ${money(c.instDue)}`);
+        if (c.unbilled > 0) extra.push(`รูดหลังตัดรอบ ${money(c.unbilled)} ไปบิลหน้า`);
+        extra.push(`ค้างทั้งหมด ${money(owe)}`);
+        L.push(`   ${extra.join(' · ')}`);
+        if (!c.cycle) L.push(`   ยังไม่ได้ตั้งวันตัดรอบ: "ตั้งบัตร ${c.name} ตัดรอบ 25 จ่าย 10"`);
+      }
+    }
+    if (loans.length) {
+      if (L.length) L.push('');
+      L.push(`🏦 หนี้ผ่อน/กู้อื่น ${money(sum(loans, (l) => l.used))} · งวดเดือนนี้ ${money(sum(loans, (l) => l.dueThisBill))}`);
+      for (const l of loans) L.push(`• ${l.name}: ค้าง ${money(l.used)}${l.dueThisBill > 0 ? ` · งวดนี้ ${money(l.dueThisBill)}` : ''}`);
+      if (cards.length) {
+        L.push('');
+        L.push(`รวมต้องจ่ายเดือนนี้ ${money(sum(cards, (c) => c.payNow) + sum(loans, (l) => l.dueThisBill))}`);
+      }
+    }
+    L.push('', 'ยอดคิดจากรายการที่จดในหมุนตังค์ ถ้าไม่ตรงกับแอปธนาคาร ตั้งยอดได้ เช่น "ยอด KTC 12000"');
+    const qr = cards.filter((c) => c.payNow > 0).slice(0, 4).flatMap((c) => [{ label: `💳 จ่ายบัตร ${c.name}`.slice(0, 20), text: `จ่ายบัตร ${c.name}` }]);
+    return ui.textMsg(L.join('\n'), ui.quickReplies([...qr, { label: '📋 สรุปบัตร', text: 'สรุปบัตร' }]));
+  }
+
   /** ข้อความสรุปบัตร 1 ใบ: ยอดค้าง บิลที่ต้องจ่าย รอบนี้/บิลล่าสุดรูดไปเท่าไร หมวดไหน รายการล่าสุด */
   function cardSummary(user, c) {
     const today = todayStr(now());
@@ -220,6 +273,21 @@ export function createBot(deps) {
 
   /** คำสั่งเกี่ยวกับบัญชี คืน null ถ้าไม่ใช่ (ให้ไปจดรายการตามปกติ) */
   function handleAccounts(user, raw, t, ctx) {
+    // ถามยอดหนี้: "หนี้บัตรตอนนี้กี่บาท" "เดือนนี้ต้องจ่ายบัตรเท่าไหร่" "ยอดหนี้ทั้งหมด"
+    // (ต้องมาก่อนคำสั่ง "จ่ายบัตร" ไม่งั้น "จ่ายบัตรเท่าไหร่" จะกลายเป็นจ่ายเต็มยอด)
+    {
+      const asks = /เท่าไหร่|เท่าไร|เท่าไหร|เท่าใด|กี่บาท|กี่ตัง|\?|ไหม|มั้ย|อะไรบ้าง/.test(t);
+      const cardWord = /บัตร|credit|card/.test(t);
+      // "บิล/ต้องจ่าย" นับเป็นถามหนี้เมื่อพูดถึงบัตร หรือถามรวมๆ ("เดือนนี้ต้องจ่ายเท่าไหร่") ไม่ใช่ "บิลค่าไฟเท่าไหร่"
+      const debtWord = /หนี้|ค้างจ่าย|ค้างชำระ|ยอดค้าง|ค้างบัตร|บัตรค้าง/.test(t) || (cardWord && /ค้าง|ต้องจ่าย|ต้องชำระ|บิล/.test(t)) || /^(?:เดือนนี้|รอบนี้)?\s*(?:ฉัน|ผม|เรา)?\s*ต้อง(?:จ่าย|ชำระ)(?:หนี้)?(?:ทั้งหมด|รวม)?\s*(?:เท่าไหร่|เท่าไร|เท่าไหร|กี่บาท)/.test(t);
+      const plain = /^(?:ยอด)?(?:หนี้|ค้าง)(?:สิน)?(?:บัตร(?:เครดิต)?)?(?:ทั้งหมด|รวม|ตอนนี้|ของฉัน|ของผม)*$/.test(t) || /^(?:ยอด)?(?:หนี้|ค้าง)บัตร/.test(t);
+      if (!/\d{2,}/.test(t) && ((asks && (debtWord || (cardWord && /ยอด|จ่าย|ชำระ/.test(t)))) || plain)) {
+        const cards = ops.accountList(user, now()).filter((a) => a.type === 'card' && !a.archived);
+        const named = cards.length ? guessAccount(t, cards, { strict: true }) : null;
+        if (named) return [ui.textMsg(cardSummary(user, cards.find((c) => c.id === named.id)))];
+        return [debtOverview(user, { withLoans: !cardWord })];
+      }
+    }
     // สรุปบัตร: "สรุปบัตร" (ทุกใบ) / "ยอดบัตร PLATINUM" / "บัตร PLATINUM" / พิมพ์แค่ชื่อบัตร
     {
       const cards = ops.accountList(user, now()).filter((a) => a.type === 'card' && !a.archived);

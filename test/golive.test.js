@@ -156,3 +156,17 @@ test('ส่งสลิปตอน AI อ่านไม่สำเร็จ:
   const ok = mk({ readSlip: async () => ({ isSlip: true, amount: 250, type: 'expense', direction: 'expense', note: 'ร้านอาหาร', categoryId: 'food', date: '2026-11-20' }) });
   assert.match(JSON.stringify((await img(ok)).messages), /250/);
 });
+
+test('ถามยอดหนี้บัตร: รวมทุกใบ + บิลรอบนี้ · ไม่ไปจ่ายบัตรแทน', async () => {
+  const store = memStore();
+  const bot = mkBot(store);
+  for (const t of ['เพิ่มบัญชี กสิกร', 'เพิ่มบัตร KTC วงเงิน 50000', 'เพิ่มบัตร UOB', 'ตั้งบัตร KTC ตัดรอบ 25 จ่าย 10', 'ยอด KTC 12000', 'ยอด UOB 3000', 'เพิ่มผ่อน iPhone 1500 10 เดือน บัตร KTC']) await say(bot, t);
+  for (const t of ['หนี้บัตรตอนนี้กี่บาท', 'เดือนนี้ต้องจ่ายบัตรเท่าไหร่', 'ยอดหนี้', 'จ่ายบัตรเท่าไหร่', 'หนี้ทั้งหมดเท่าไหร่']) {
+    const m = (await say(bot, t)).messages[0];
+    assert.match(m.text, /หนี้บัตรเครดิตทั้งหมด ฿30,000 \(2 ใบ\)/, t);
+    assert.match(m.text, /บิลรอบนี้ที่ต้องจ่าย ฿16,500/, t);
+  }
+  assert.equal(store.db.U1.transfers.length, 0); // "จ่ายบัตรเท่าไหร่" ต้องไม่จ่ายบัตรจริง
+  assert.match((await say(bot, 'หนี้ UOB เท่าไหร่')).messages[0].text, /💳 UOB/);
+  assert.doesNotMatch(JSON.stringify((await say(bot, 'บิลค่าไฟเท่าไหร่')).messages), /หนี้บัตรเครดิต/);
+});
