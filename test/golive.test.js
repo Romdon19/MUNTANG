@@ -170,3 +170,19 @@ test('ถามยอดหนี้บัตร: รวมทุกใบ + บ
   assert.match((await say(bot, 'หนี้ UOB เท่าไหร่')).messages[0].text, /💳 UOB/);
   assert.doesNotMatch(JSON.stringify((await say(bot, 'บิลค่าไฟเท่าไหร่')).messages), /หนี้บัตรเครดิต/);
 });
+
+test('ค่างวดผ่อนที่อยู่ในบิลบัตร ไม่นับซ้ำเป็นยอดรูด · "งวด 6/10" ไม่ใช่วันที่', async () => {
+  const store = memStore();
+  const bot = mkBot(store);
+  for (const t of ['เพิ่มบัญชี กสิกร', 'เพิ่มบัตร PLATINUM วงเงิน 37000', 'ตั้งบัตร PLATINUM ตัดรอบ 17 จ่าย 1']) await say(bot, t);
+  const add = (await say(bot, 'เพิ่มผ่อน GQ 596 งวด 6/10 บัตร PLATINUM')).messages[0].text;
+  assert.match(add, /งวดละ ฿596 · จ่ายแล้ว 5\/10 งวด/);
+  await say(bot, 'เพิ่มผ่อน GARMING 594.20 งวด 2/10 บัตร PLATINUM');
+  // บิลที่วางมา มีค่างวดสองรายการปนอยู่กับรายการรูดปกติ
+  await say(bot, 'วันที่ 10/11/26\n500 บาท อาหาร PLATINUM\n594.20 บาท นาฬิกา GAMIN. PLATINUM\n596 บาท กางเกง GQ PLATINUM');
+  const pay = (await say(bot, 'จ่ายบัตร PLATINUM 1690.20 จาก กสิกร')).messages[0].text;
+  assert.match(pay, /รวมค่างวดผ่อน ฿1,190.20/);
+  assert.match(pay, /รูดค้าง ฿0/);
+  // ยังเป็นรายจ่ายของเดือนนั้นอยู่ครบ
+  assert.equal(store.db.U1.txs.reduce((v, t) => v + t.amount, 0), 1690.2);
+});

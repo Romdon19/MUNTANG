@@ -253,6 +253,49 @@ export function cardCycle(statementDay, dueDay, today) {
   return { from: c.from, to: c.to, statementDate: prevEnd, due: due && due >= today ? due : nextDue, daysLeft: diffDays(today, c.to) + 1 };
 }
 
+// ---------------- ค่างวดผ่อนที่โผล่ในรายการรูด ----------------
+const nameTokens = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\u0E00-\u0E7F]+/g, ' ').split(' ').filter((w) => w.length >= 2 && !/^\d+$/.test(w));
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/** ชื่อร้านบนบิลกับชื่อรายการผ่อนคล้ายกันไหม ("GAMIN." ~ "GARMING", "กางเกง GQ" ~ "GQ") */
+function similarName(a, b) {
+  const A = nameTokens(a);
+  const B = nameTokens(b);
+  return A.some((x) => B.some((y) => x === y || (x.length >= 3 && y.length >= 3 && (x.startsWith(y) || y.startsWith(x))) || (x.length >= 4 && y.length >= 4 && editDistance(x, y) <= 2)));
+}
+
+/**
+ * รายการรูดบัตรที่จริงๆ คือค่างวดผ่อนของบัตรใบนั้น (เช่นวางบิลมาแล้วมี "GAMIN 594.20" = งวดของ "GARMING")
+ * ยอดตรงกับค่างวด และ (ชื่อคล้ายกัน หรือยอดมีเศษสตางค์) · เดือนละไม่เกิน 1 รายการต่อรายการผ่อน
+ * → ยังเป็นรายจ่ายของเดือนนั้น แต่ไม่บวกซ้ำในยอดรูดค้าง เพราะหนี้ก้อนนี้อยู่ในยอดผ่อนแล้ว
+ * tx.instOf === false = ผู้ใช้บอกว่าไม่ใช่ค่างวด · คืน Map(txId → loanId)
+ */
+export function installmentCharges(user) {
+  const loans = (user.accounts || []).filter((a) => a.type === 'loan' && a.viaCard && a.monthlyPayment > 0);
+  const out = new Map();
+  if (!loans.length) return out;
+  const used = new Set();
+  const txs = (user.txs || []).filter((t) => t.type === 'expense' && !t.countOut && t.instOf !== false).sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const t of txs) {
+    for (const l of loans) {
+      if (t.wallet !== l.viaCard || Math.abs(t.amount - l.monthlyPayment) > 0.009) continue;
+      const key = `${l.id}|${t.date.slice(0, 7)}`;
+      if (used.has(key)) continue;
+      const cents = Math.round(t.amount * 100) % 100 !== 0;
+      if (!similarName(t.note, l.name) && !cents) continue;
+      used.add(key);
+      out.set(t.id, l.id);
+      break;
+    }
+  }
+  return out;
+}
+
 /**
  * ยอดของทุกบัญชี
  * - บัญชี/เงินสด/e-Wallet: balance = ยอดตั้งต้น + เงินเข้า − เงินออก
@@ -268,12 +311,15 @@ export function accountBalances(user, cycle, now = new Date()) {
   // txIn/txOut/xIn/xOut/skip = ที่มาของยอด (โชว์ให้ผู้ใช้ตรวจว่ายอดมาจากไหน)
   const flow = Object.fromEntries(accs.map((a) => [a.id, { in: 0, out: 0, spent: 0, count: 0, cardCycle: 0, txIn: 0, txOut: 0, xIn: 0, xOut: 0, skip: 0, skipN: 0 }]));
   const cyc = Object.fromEntries(accs.filter((a) => a.type === 'card').map((a) => [a.id, cardCycle(a.statementDay, a.dueDay, today)]));
+  const instTx = installmentCharges(user);
   for (const t of user.txs || []) {
     const f = flow[t.wallet];
     if (!f) continue;
     const a = byId[t.wallet];
     f.count++;
     if (cycle && t.type === 'expense' && t.date >= cycle.from && t.date <= cycle.to) f.spent += t.amount;
+    // ค่างวดผ่อนที่จดเป็นรายการรูด: หนี้อยู่ในยอดผ่อนแล้ว ไม่บวกซ้ำในยอดรูด
+    if (instTx.has(t.id)) continue;
     const cc = cyc[t.wallet];
     if (cc && t.type === 'expense' && t.date >= cc.from && t.date <= cc.to) f.cardCycle += t.amount;
     if (!counts(a, t)) {

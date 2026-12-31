@@ -308,7 +308,8 @@ export function createBot(deps) {
     const accName = (id) => ops.accountName(user, id);
     // วันที่ในข้อความ (เช่น "เมื่อวันที่ 21/11/2569" บรรทัดแรก) ใช้เป็นวันที่ของการโอน/จ่าย และตัดออกก่อนอ่านตัวเลข
     // ไม่งั้นเลข 21 ของวันที่จะถูกอ่านเป็นจำนวนเงิน
-    const dated = extractDate(raw.trim().replace(/\s+/g, ' '), now());
+    // "งวด 6/10" = งวดที่ 6 จาก 10 ไม่ใช่วันที่ 6 ต.ค.
+    const dated = /งวด(?:ที่)?\s*\d+\s*\/\s*\d+/.test(raw) ? { date: null, rest: raw } : extractDate(raw.trim().replace(/\s+/g, ' '), now());
     const xDate = dated.date || undefined;
     const line = (dated.date ? dated.rest.replace(/(?:เมื่อ)?\s*วันที่|เมื่อ(?=\s)/g, ' ') : raw).trim().replace(/\s+/g, ' ');
 

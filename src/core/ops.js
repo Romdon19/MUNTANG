@@ -1,6 +1,6 @@
 // การจัดการข้อมูลผู้ใช้ (ทำงานกับ user document ตรงๆ — ใช้ร่วมกันทั้งเซิร์ฟเวอร์และโหมดเดโมในเบราว์เซอร์)
 import { CATEGORIES, CATEGORY_MAP, FALLBACK, getCategory, hasCategory, categoryCatalog, cleanCustomCat } from './categories.js';
-import { ACCOUNT_TYPES, ASSET_KINDS, PROVIDER_MAP, LIABILITY, SPENDABLE, defaultAccounts, activeAccounts, findAccount, resolveWallet, accountBalances, accountTotals, decorate, guessProvider, countsIn } from './accounts.js';
+import { ACCOUNT_TYPES, ASSET_KINDS, PROVIDER_MAP, LIABILITY, SPENDABLE, defaultAccounts, activeAccounts, findAccount, resolveWallet, accountBalances, accountTotals, decorate, guessProvider, countsIn, installmentCharges } from './accounts.js';
 import { insights } from './insights.js';
 import { todayStr, monthKey, rangeFor, daysInMonth, addDays, diffDays } from './dates.js';
 
@@ -414,7 +414,13 @@ export function publicState(user, { aiEnabled = false, now = new Date() } = {}) 
   return {
     user: { id: user.id, name: user.name, pictureUrl: user.pictureUrl },
     settings: { ...user.settings, customKeywords: undefined },
-    txs: user.txs,
+    // ค่างวดผ่อนที่จดเป็นรายการรูด: ติดป้ายให้เห็นว่าไม่นับซ้ำในยอดบัตร
+    txs: (() => {
+      const inst = installmentCharges(user);
+      if (!inst.size) return user.txs;
+      const name = (id) => (user.accounts || []).find((a) => a.id === id)?.name || '';
+      return user.txs.map((t) => (inst.has(t.id) ? { ...t, instName: name(inst.get(t.id)) } : t));
+    })(),
     goals: user.goals,
     trips: tripList(user, now),
     savings: savingsList(user, now),

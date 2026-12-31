@@ -201,7 +201,7 @@ export function mountDashboard(root, backend, opts = {}) {
     const inc = t.type === 'income';
     return `<li><button class="mt-tx" data-act="edit" data-id="${t.id}">
       <span class="mt-tx-ic" aria-hidden="true">${catIcon(k, 30)}</span>
-      <span class="mt-tx-main"><span class="mt-tx-note">${esc(t.note)}${t.attachment ? ' <span class="mt-sub">· สลิป</span>' : ''}</span><span class="mt-sub">${esc(k.name)} · ${t.by ? `โดย ${esc(t.by)}` : esc(wallet(t.wallet).name)}</span></span>
+      <span class="mt-tx-main"><span class="mt-tx-note">${esc(t.note)}${t.attachment ? ' <span class="mt-sub">· สลิป</span>' : ''}</span><span class="mt-sub">${t.instName ? `ค่างวดผ่อน ${esc(t.instName)} · ` : ''}${esc(k.name)} · ${t.by ? `โดย ${esc(t.by)}` : esc(wallet(t.wallet).name)}</span></span>
       <span class="num mt-amt ${inc ? 'is-inc' : ''}">${inc ? '+' : ''}${money(t.amount)}</span>
     </button></li>`;
   }
