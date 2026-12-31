@@ -128,6 +128,81 @@ function splitLine(line) {
   return out;
 }
 
+
+/**
+ * บรรทัดแบบตาราง/งบรายเดือนที่ก๊อปมาจาก Sheets/Notes:
+ *   "Internet\t(KTB)\t-฿400.00"  "ROOM (BKK) -฿3,401.00"  "Salary\t(BKK)\t฿61,425.00"
+ * ยอดอยู่ท้ายบรรทัด (มี ฿ หรือเครื่องหมาย +/-) · ในวงเล็บ/คอลัมน์กลาง = บัญชี · เลขอื่นในชื่อ เช่น "(13)" ไม่ใช่ยอด
+ */
+const SHEET_RE = /^(.*?)[\s\t]*([-−–+]?)[\s]*(฿|thb\s*)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(บาท|฿|thb)?\s*$/i;
+export function sheetLine(line) {
+  const m = String(line).match(SHEET_RE);
+  if (!m || !m[1].trim()) return null;
+  const tabbed = /\t/.test(line);
+  // แบบไม่มีแท็บ: "ชื่อ (บัญชี) -400" หรือ "ชื่อ -฿400" (ต้องมีวงเล็บ+เครื่องหมาย หรือ ฿ คู่กับอย่างใดอย่างหนึ่ง)
+  const paren = /\)\s*$/.test(m[1]);
+  if (!tabbed && !((m[3] && (m[2] || paren)) || (m[2] && paren))) return null;
+  let name = m[1];
+  let acc = '';
+  if (tabbed) {
+    const cols = m[1].split(/\t+/).map((c) => c.trim()).filter(Boolean);
+    name = cols[0] || '';
+    acc = cols.slice(1).join(' ');
+  } else {
+    const p = m[1].match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+    if (p) [name, acc] = [p[1], p[2]];
+  }
+  acc = acc.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const amount = Number(m[4].replace(/,/g, ''));
+  if (!(amount > 0) || !name.trim()) return null;
+  return { name: name.trim(), acc, amount, sign: m[2] ? (m[2] === '+' ? '+' : '-') : '' };
+}
+
+const CARD_PAY_RE = /credit\s*card|บัตรเครดิต|บัตร|card/i;
+const MOVE_WORDS_RE = /โอนเงิน|โอน|เก็บเงิน|เก็บ|ออมเงิน|ออม|ย้ายเงิน|ย้าย|เติมเงิน|เติม|ฝาก|save|saving|transfer|เข้า|ไป/gi;
+
+/** บรรทัดตาราง → รายการ หรือการโอน (จ่ายบัตร/จ่ายหนี้/ย้ายเงินเข้าบัญชีเก็บ ไม่นับเป็นรายจ่าย) */
+function sheetItem(row, ctx) {
+  const { accounts, defaultWallet, incomeWallet, customKeywords, user, date, income } = ctx;
+  const all = (accounts || []).filter((a) => !a.archived);
+  const strict = (text, types, not) => (text ? guessAccount(text, all.filter((a) => a.id !== not), { strict: true, types }) : null);
+  // คอลัมน์บัญชี อาจมีสองบัญชี เช่น "KTB กยศ" = จ่ายจาก KTB เข้าหนี้ กยศ
+  const accSpend = strict(row.acc, SPENDABLE);
+  // บัญชีที่สองในคอลัมน์ (หลังตัดชื่อบัญชีแรกออก) เท่านั้นที่นับเป็นหนี้/บัตรปลายทาง: "(KTB)" ไม่ใช่บัตร "KTB credit card"
+  const accRest = accSpend?.word ? row.acc.toLowerCase().replace(accSpend.word, ' ').trim() : accSpend ? '' : row.acc;
+  const accDebt = strict(accRest, ['loan', 'card'], accSpend?.id);
+  const typeOf = (id) => all.find((a) => a.id === id)?.type;
+  let type = row.sign === '-' ? 'expense' : row.sign === '+' || income ? 'income' : null;
+  const guess = guessCategory(row.name, customKeywords, user);
+  if (!type) type = guess?.type || 'expense';
+  if (type === 'expense') {
+    // ชื่อรายการเป็นบัญชีของเรา: บัตร/หนี้ → จ่ายหนี้ · ธนาคาร/วอลเล็ท/ลงทุน (ไม่มีคำอื่น) → โอนเก็บ
+    // ชื่อพูดถึงบัตร ("KTC credit card") → หาเฉพาะในบัตร โดยตัดคำว่า credit card ออกก่อน (ไม่งั้นชนกับบัตรใบอื่น)
+    const cardName = CARD_PAY_RE.test(row.name) ? strict(row.name.replace(CARD_PAY_RE, ' ').trim(), ['card']) : null;
+    // พูดถึงบัตรแต่ไม่มีบัตรใบนั้นในแอป → ไม่เดาเป็นบัญชีธนาคารชื่อคล้ายกัน ("KTB credit card" ≠ บัญชีกรุงไทย)
+    const named = cardName || strict(row.name, CARD_PAY_RE.test(row.name) ? ['loan'] : ['loan', 'bank', 'ewallet', 'invest']);
+    const payWords = /จ่ายหนี้|ชำระหนี้|จ่าย|ชำระ|ผ่อน|คืน/;
+    let to = accDebt?.id || null;
+    if (!to && named) {
+      const t = typeOf(named.id);
+      const left = row.name.toLowerCase().replace(named.word || '', ' ').replace(MOVE_WORDS_RE, ' ').replace(CARD_PAY_RE, ' ').replace(/[()\d#.,:-]/g, ' ').trim();
+      // บัตร/หนี้ = จ่ายหนี้ · บัญชีเงินฝาก = โอนเก็บ (ต้องไม่มีคำอื่นและไม่ใช่ "จ่าย…")
+      if (t === 'card' || t === 'loan' || (!left && !payWords.test(row.name))) to = named.id;
+    }
+    // "KTC credit card | KTC" = จ่ายบัตร KTC (คอลัมน์บัญชีคือตัวบัตรเอง) → จ่ายจากบัญชีรับเงิน
+    let from = accSpend?.id || null;
+    if (to && (!from || from === to || typeOf(from) === 'card')) from = typeOf(incomeWallet) && incomeWallet !== to ? incomeWallet : all.find((a) => ['bank', 'ewallet'].includes(a.type) && a.id !== to)?.id;
+    if (to && from && from !== to) {
+      return { transfer: true, from, to, amount: row.amount, date, note: row.name };
+    }
+  }
+  let categoryId = guess && guess.type === type ? guess.id : type === 'income' ? 'other_income' : 'other';
+  // จ่ายบัตร/จ่ายหนี้ที่ไม่ได้เพิ่มบัตร/หนี้ไว้ในแอป → นับเป็นรายจ่ายหมวดผ่อนชำระ
+  if (type === 'expense' && categoryId === 'other' && (/จ่ายหนี้|ชำระหนี้|ผ่อน|กยศ/.test(row.name) || CARD_PAY_RE.test(row.name))) categoryId = 'installment';
+  const wallet = accSpend?.id || (type === 'income' ? incomeWallet : defaultWallet);
+  return { note: cleanNote(row.name.replace(/\(\s*\)/g, ' ')) || (type === 'income' ? 'รายรับ' : 'รายจ่าย'), amount: row.amount, type, categoryId, date, wallet };
+}
+
 /**
  * parseEntries(text, { now, customKeywords, defaultWallet, incomeWallet, accounts })
  * accounts = กระเป๋าเงินของผู้ใช้ ใช้เดาบัญชีจากคำในข้อความ เช่น "ข้าว 50 กสิกร"
@@ -146,6 +221,10 @@ export function parseEntries(text, opts = {}) {
   // วันที่ที่บรรทัดแรกระบุไว้ (เช่น "เมื่อวาน" บรรทัดเดียว) ใช้กับบรรทัดถัดไปด้วย
   // startDate = วันที่ที่ส่งมาเป็นข้อความก่อนหน้า (ส่ง "วันที่ 19/11/26" แยกข้อความ)
   let carryDate = opts.startDate || null;
+  // ข้อความแบบตาราง: มีอย่างน้อยหนึ่งบรรทัดที่อ่านเป็นแถวได้ · มีแถวติดลบ = แถวไม่มีเครื่องหมายคือรายรับ (เช่น Salary ฿61,425)
+  const rows = lines.map((l) => sheetLine(extractDate(l, now).rest));
+  const sheetMode = rows.some((r) => r && (r.acc || r.sign));
+  const sheetNeg = rows.some((r) => r?.sign === '-');
   // วันที่บรรทัดท้ายสุดที่ยังไม่มีรายการตามมา → ให้บอทจำไว้ใช้กับข้อความถัดไป
   let trailingDate = null;
   for (const raw of lines) {
@@ -158,6 +237,15 @@ export function parseEntries(text, opts = {}) {
       continue;
     }
     trailingDate = null;
+    // บรรทัดแบบตาราง (ชื่อ | บัญชี | -฿ยอด) อ่านแยก: ไม่ให้เลขในชื่อ เช่น "(13)" กลายเป็นรายการ
+    const row = sheetMode ? sheetLine(rest) : null;
+    if (row) {
+      const it = sheetItem(row, { accounts, defaultWallet, incomeWallet, customKeywords, user: opts.user, date: lineDate, income: row.sign === '' && sheetNeg });
+      if (it) {
+        items.push(it);
+        continue;
+      }
+    }
     AMOUNT_RE.lastIndex = 0;
     const withoutTime = rest.replace(TIME_RE, ' ').replace(/7-?(11|eleven)/gi, 'เซเว่น');
     const isIncome = INCOME_PREFIX_RE.test(withoutTime);

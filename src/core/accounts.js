@@ -31,7 +31,7 @@ export const PROVIDERS = [
   { id: 'kbank', name: 'กสิกรไทย', short: 'กสิกร', color: '#00A950', mono: 'K+', types: ['bank', 'card'], words: ['กสิกร', 'kbank', 'k plus', 'kplus', 'เคแบงก์'] },
   { id: 'scb', name: 'ไทยพาณิชย์', short: 'SCB', color: '#4E2E7F', mono: 'SCB', types: ['bank', 'card'], words: ['ไทยพาณิชย์', 'ไทยพาณิช', 'scb'] },
   { id: 'ktb', name: 'กรุงไทย', short: 'กรุงไทย', color: '#00A6E6', mono: 'KTB', types: ['bank', 'card'], words: ['กรุงไทย', 'ktb'] },
-  { id: 'bbl', name: 'กรุงเทพ', short: 'BBL', color: '#1E4598', mono: 'BBL', types: ['bank', 'card'], words: ['bbl', 'บัวหลวง', 'ธนาคารกรุงเทพ', 'แบงก์กรุงเทพ'] },
+  { id: 'bbl', name: 'กรุงเทพ', short: 'BBL', color: '#1E4598', mono: 'BBL', types: ['bank', 'card'], words: ['bbl', 'bkk', 'bangkok bank', 'บัวหลวง', 'ธนาคารกรุงเทพ', 'แบงก์กรุงเทพ'] },
   { id: 'bay', name: 'กรุงศรี', short: 'กรุงศรี', color: '#C9A100', mono: 'BAY', fg: '#3B2A00', types: ['bank', 'card'], words: ['กรุงศรี', 'krungsri'] },
   { id: 'ttb', name: 'ทีทีบี', short: 'ttb', color: '#0050F0', mono: 'ttb', types: ['bank', 'card'], words: ['ttb', 'ทีทีบี', 'ทหารไทย', 'ธนชาต'] },
   { id: 'gsb', name: 'ออมสิน', short: 'ออมสิน', color: '#EB198D', mono: 'GSB', types: ['bank'], words: ['ออมสิน', 'gsb', 'mymo'] },
